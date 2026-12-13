@@ -1,0 +1,21 @@
+services:
+  specter:
+    build: .
+    container_name: specter-netwatch
+    restart: unless-stopped
+    # Host networking is required so ARP scanning, mDNS, SSDP, and WoL
+    # can reach devices on your physical LAN.
+    network_mode: host
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+    environment:
+      - NETWATCH_HOST=0.0.0.0
+      - NETWATCH_PORT=5000
+      # Recommended when exposed on your LAN: set a strong API token
+      - NETWATCH_API_TOKEN=${NETWATCH_API_TOKEN:-}
+    volumes:
+      - specter_data:/root
+
+volumes:
+  specter_data:

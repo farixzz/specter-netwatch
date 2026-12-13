@@ -1,0 +1,872 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SPECTER // Network Intelligence Console</title>
+  <meta name="description" content="Specter: stealth network monitoring, ARP scanning, device fingerprinting, vulnerability auditing, and live bandwidth intelligence." />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%2305080f'/><polygon points='16,3 28,9.5 28,22.5 16,29 4,22.5 4,9.5' fill='none' stroke='%2300e5ff' stroke-width='2'/><path d='M9 16c2.2-3.5 5-5 7-5s4.8 1.5 7 5c-2.2 3.5-5 5-7 5s-4.8-1.5-7-5z' fill='none' stroke='%2300e5ff' stroke-width='1.8'/><circle cx='16' cy='16' r='2.5' fill='%2300e5ff'/></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+
+<!-- ── Terminal Boot Overlay (runs once per session) ─────── -->
+<div class="boot-overlay" id="boot-overlay" onclick="dismissBootOverlay()">
+  <div class="boot-box">
+    <div class="boot-header">
+      <svg class="boot-emblem" viewBox="0 0 40 40" fill="none">
+        <polygon points="20,2 36,11 36,29 20,38 4,29 4,11" stroke="#00e5ff" stroke-width="1.6" fill="rgba(0,229,255,0.06)"/>
+        <path d="M10 20c3-4.6 6.5-6.5 10-6.5s7 1.9 10 6.5c-3 4.6-6.5 6.5-10 6.5s-7-1.9-10-6.5z" stroke="#00e5ff" stroke-width="1.5"/>
+        <circle cx="20" cy="20" r="3" fill="#00e5ff"/>
+      </svg>
+      <div>
+        <div class="boot-title">SPECTER <span class="boot-ver">v1.0.0</span></div>
+        <div class="boot-sub">NETWORK INTELLIGENCE &amp; DEFENSE CONSOLE</div>
+      </div>
+    </div>
+    <div class="boot-log" id="boot-log"></div>
+  </div>
+</div>
+
+<div class="app">
+
+  <!-- ── Sidebar ─────────────────────────────────────────── -->
+  <aside class="sidebar">
+    <div class="sidebar-brand">
+      <div class="brand-icon" aria-label="Specter Logo">
+        <svg viewBox="0 0 40 40" fill="none">
+          <polygon points="20,2 36,11 36,29 20,38 4,29 4,11" stroke="currentColor" stroke-width="1.8" fill="rgba(0,229,255,0.07)"/>
+          <g class="brand-sweep">
+            <line x1="20" y1="20" x2="20" y2="5" stroke="currentColor" stroke-width="1.2" opacity="0.55"/>
+          </g>
+          <path d="M10.5 20c2.8-4.2 6-6 9.5-6s6.7 1.8 9.5 6c-2.8 4.2-6 6-9.5 6s-6.7-1.8-9.5-6z" stroke="currentColor" stroke-width="1.7"/>
+          <circle cx="20" cy="20" r="2.7" fill="currentColor"/>
+        </svg>
+      </div>
+      <div class="brand-text">
+        <span class="brand-name">SPECTER</span>
+        <span class="brand-sub"><span class="brand-live-dot"></span>NET.INTEL // v1.0</span>
+      </div>
+    </div>
+
+    <nav class="sidebar-nav" id="sidebar-nav">
+      <button class="nav-item active" data-tab="dashboard" id="nav-dashboard">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/>
+          <rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/>
+        </svg>
+        <span>Dashboard</span>
+      </button>
+
+      <button class="nav-item" data-tab="devices" id="nav-devices">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <rect x="2" y="7" width="20" height="14" rx="2"/><path d="M8 7V5a2 2 0 0 1 4 0v2"/>
+          <path d="M12 12v4M10 14h4"/>
+        </svg>
+        <span>Devices</span>
+        <span class="nav-badge" id="nav-devices-count" style="display:none"></span>
+      </button>
+
+      <button class="nav-item" data-tab="scan">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>
+          <span>Scan</span>
+        </button>
+        <button class="nav-item" data-tab="heatmap">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.21 15.89A10 10 0 1 1 8 2.83M22 12A10 10 0 0 0 12 2v10z"/></svg>
+          <span>Heatmap</span>
+        </button>
+        <button class="nav-item" data-tab="audit" id="nav-audit">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+          </svg>
+          <span>Audit</span>
+          <span class="nav-badge" id="nav-audit-score" style="display:none"></span>
+        </button>
+        <button class="nav-item" data-tab="monitor" id="nav-monitor">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/>
+          <circle cx="12" cy="12" r="3"/>
+        </svg>
+        <span>Monitor</span>
+        <span class="nav-badge nav-badge--pulse" id="nav-monitor-badge" style="display:none">LIVE</span>
+      </button>
+
+      <button class="nav-item" data-tab="bandwidth" id="nav-bandwidth">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>
+        </svg>
+        <span>Bandwidth</span>
+        <span class="nav-badge nav-badge--pulse" id="nav-bw-badge" style="display:none">LIVE</span>
+      </button>
+
+      <button class="nav-item" data-tab="tools" id="nav-tools">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.77 3.77z"/>
+        </svg>
+        <span>Tools</span>
+      </button>
+
+      <button class="nav-item" data-tab="schedules">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>
+          <path d="M12 14v4l2 2"/>
+        </svg>
+        <span>Schedules</span>
+      </button>
+
+      <button class="nav-item" data-tab="topology">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <circle cx="12" cy="5" r="2"/><circle cx="5" cy="19" r="2"/><circle cx="19" cy="19" r="2"/>
+          <line x1="12" y1="7" x2="5" y2="17"/><line x1="12" y1="7" x2="19" y2="17"/>
+        </svg>
+        <span>Topology</span>
+      </button>
+    </nav>
+
+    <div class="sidebar-footer">
+      <div class="admin-status" id="admin-status">
+        <span class="admin-dot" id="admin-dot"></span>
+        <span class="admin-label" id="admin-label">Checking…</span>
+      </div>
+      <div class="server-ip" id="server-ip-display">—</div>
+    </div>
+  </aside>
+
+  <!-- ── Main ───────────────────────────────────────────── -->
+  <div class="main">
+
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="term-prompt" aria-label="Active module">
+          <span class="term-user">specter@lan</span><span class="term-sep">:</span><span class="term-path">~</span><span class="term-sep">$</span>
+          <span class="term-cmd" id="term-cmd">./dashboard</span><span class="term-cursor"></span>
+        </div>
+        <h1 class="topbar-title" id="topbar-title" style="display:none">Dashboard</h1>
+      </div>
+      <div class="topbar-right">
+        <button id="alerts-settings-btn" class="btn btn--ghost topbar-btn" title="Configure Discord / Telegram / ntfy intruder alerts" onclick="openAlertsModal()">ALERTS</button>
+        <button id="notif-toggle-btn" class="btn btn--ghost topbar-btn" title="Toggle desktop notifications">NOTIFY</button>
+        <div class="connection-status" id="connection-status">
+          <span class="conn-dot" id="conn-dot"></span>
+          <span id="conn-text">SYNC…</span>
+        </div>
+        <div class="topbar-time" id="topbar-time">—</div>
+      </div>
+    </header>
+
+    <div class="panels-wrap">
+
+      <!-- ── Dashboard Panel ──────────────────────────── -->
+      <section class="panel active" id="panel-dashboard">
+        <div class="sched-hero card" style="margin-bottom:18px;">
+          <div class="sched-hero-info">
+            <div class="sched-hero-title-row">
+              <h2 class="sched-hero-title">NETWORK COMMAND OVERVIEW</h2>
+              <span class="pill pill--emerald" style="font-size:10px;">TELEMETRY ACTIVE</span>
+            </div>
+            <p class="sched-hero-sub">Real-time LAN posture, active blocks, security health score, and recent defense actions.</p>
+          </div>
+          <div class="dash-quick-actions">
+            <button class="scan-exec-btn" onclick="navigateTo('scan')">ARP SWEEP</button>
+            <button class="btn btn--ghost topbar-btn" onclick="navigateTo('audit')">SECURITY AUDIT</button>
+            <button class="btn btn--ghost topbar-btn" onclick="navigateTo('bandwidth')">BANDWIDTH</button>
+            <button class="btn btn--ghost topbar-btn" onclick="navigateTo('topology')">TOPOLOGY</button>
+          </div>
+        </div>
+
+        <div class="stats-grid">
+          <div class="stat-card" id="sc-devices">
+            <div class="stat-icon stat-icon--cyan">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M8 7V5a2 2 0 0 1 4 0v2"/></svg>
+            </div>
+            <div class="stat-body">
+              <div class="stat-val" id="sc-devices-val">—</div>
+              <div class="stat-lbl">Online / Total</div>
+            </div>
+          </div>
+          <div class="stat-card" id="sc-blocks">
+            <div class="stat-icon stat-icon--red">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><path d="m4.9 4.9 14.2 14.2"/></svg>
+            </div>
+            <div class="stat-body">
+              <div class="stat-val" id="sc-blocks-val">—</div>
+              <div class="stat-lbl">Active Blocks</div>
+            </div>
+          </div>
+          <div class="stat-card" id="sc-gateway">
+            <div class="stat-icon stat-icon--purple">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9,22 9,12 15,12 15,22"/></svg>
+            </div>
+            <div class="stat-body">
+              <div class="stat-val stat-val--sm" id="sc-gateway-val">—</div>
+              <div class="stat-lbl">Gateway</div>
+            </div>
+          </div>
+          <div class="stat-card" id="sc-subnet">
+            <div class="stat-icon stat-icon--emerald">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+            </div>
+            <div class="stat-body">
+              <div class="stat-val stat-val--sm" id="sc-subnet-val">—</div>
+              <div class="stat-lbl">Subnet</div>
+            </div>
+          </div>
+          <div class="stat-card" id="sc-audit" onclick="navigateTo('audit')" style="cursor:pointer;" title="Click to view full security audit">
+            <div class="stat-icon stat-icon--emerald" id="sc-audit-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+            </div>
+            <div class="stat-body">
+              <div class="stat-val stat-val--sm" id="sc-audit-val">—</div>
+              <div class="stat-lbl" id="sc-audit-lbl">Security Score</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="dash-grid">
+          <div class="card">
+            <div class="card-header">
+              <h2 class="card-title">Recent Activity</h2>
+              <button class="btn-icon" id="dash-refresh-btn" title="Refresh">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg>
+              </button>
+            </div>
+            <div class="activity-list" id="activity-list">
+              <div class="list-placeholder">Loading…</div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h2 class="card-title">Active Blocks</h2>
+              <span class="pill pill--red" id="blocks-pill">0</span>
+            </div>
+            <div class="blocks-list" id="blocks-list">
+              <div class="list-placeholder">No active blocks</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ── Devices Panel ─────────────────────────────── -->
+      <section class="panel" id="panel-devices">
+        <div class="sched-hero card" style="margin-bottom:16px; padding:16px 20px;">
+          <div class="sched-hero-info">
+            <div class="sched-hero-title-row">
+              <h2 class="sched-hero-title">LAN DEVICE INVENTORY</h2>
+              <div class="topo-seg" id="device-status-seg">
+                <button class="topo-seg-btn active" data-status="all" onclick="setDeviceStatusFilter('all')">ALL</button>
+                <button class="topo-seg-btn" data-status="online" onclick="setDeviceStatusFilter('online')">ONLINE</button>
+                <button class="topo-seg-btn" data-status="trusted" onclick="setDeviceStatusFilter('trusted')">TRUSTED</button>
+                <button class="topo-seg-btn" data-status="unknown" onclick="setDeviceStatusFilter('unknown')">UNKNOWN</button>
+                <button class="topo-seg-btn" data-status="blocked" onclick="setDeviceStatusFilter('blocked')">BLOCKED</button>
+              </div>
+            </div>
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button class="btn btn--ghost topbar-btn" onclick="trustAllOnlineDevices()" title="Mark all currently online devices as Trusted">TRUST ONLINE</button>
+            <button class="btn btn--ghost topbar-btn" onclick="exportDevicesCsv()" title="Download device inventory as CSV">EXPORT CSV</button>
+            <button class="btn btn--ghost topbar-btn" id="devices-refresh-btn">↻ SYNC</button>
+          </div>
+        </div>
+        <div class="panel-toolbar">
+          <div class="search-wrap">
+            <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
+            <input type="text" class="search-input mono" id="device-search" placeholder="Filter by IP, MAC, hostname, vendor…" />
+          </div>
+          <select id="device-type-filter" class="field-input mono" style="width:160px;height:38px;font-size:12px;padding:0 10px;flex-shrink:0;" title="Filter by device type">
+            <option value="">ALL TYPES</option>
+            <option value="phone">📱 Phones</option>
+            <option value="tablet">📱 Tablets</option>
+            <option value="pc">🖥️ PCs</option>
+            <option value="mac">🍎 Macs</option>
+            <option value="router">🌐 Routers</option>
+            <option value="tv">📺 Smart TVs</option>
+            <option value="printer">🖨️ Printers</option>
+            <option value="game_console">🎮 Consoles</option>
+            <option value="iot">🔌 IoT</option>
+            <option value="nas">💾 NAS</option>
+            <option value="unknown">❓ Unknown</option>
+          </select>
+        </div>
+        <div class="card table-card">
+          <div class="table-wrap">
+            <table class="data-table" id="devices-table">
+              <thead>
+                <tr>
+                  <th>Status</th>
+                  <th class="sortable" data-col="ip">IP <span class="sort-arrow">↕</span></th>
+                  <th class="sortable" data-col="mac">MAC <span class="sort-arrow">↕</span></th>
+                  <th class="sortable" data-col="hostname">Hostname <span class="sort-arrow">↕</span></th>
+                  <th class="sortable" data-col="vendor">Vendor <span class="sort-arrow">↕</span></th>
+                  <th class="sortable" data-col="last_seen">Last Seen <span class="sort-arrow">↕</span></th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="devices-tbody">
+                <tr><td colspan="7" class="empty-row">Loading devices…</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ── Scan Panel ────────────────────────────────── -->
+      <section class="panel" id="panel-scan">
+        <div class="scan-layout">
+          <div class="scan-console card">
+            <!-- Left: Tactical Radar Scope -->
+            <div class="scan-scope-col">
+              <div class="radar-wrap" id="radar-wrap">
+                <div class="radar-grid"></div>
+                <div class="radar-crosshair-h"></div>
+                <div class="radar-crosshair-v"></div>
+                <div class="radar-sweep-cone"></div>
+                <div class="radar-ring r1"></div>
+                <div class="radar-ring r2"></div>
+                <div class="radar-ring r3"></div>
+                <div class="radar-core">
+                  <span class="radar-core-label" id="radar-core-label">STANDBY</span>
+                  <span class="radar-core-sub" id="radar-core-sub">ARP L2</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Right: Config Deck & Execute CTA -->
+            <div class="scan-deck">
+              <div class="scan-deck-head">
+                <div>
+                  <div class="scan-deck-title">ACTIVE ARP RECONNAISSANCE</div>
+                  <div class="scan-deck-sub">Layer-2 broadcast sweep with parallel mDNS, NetBIOS, SSDP &amp; OS fingerprinting</div>
+                </div>
+                <span class="pill pill--muted" id="scan-status-pill">STANDBY</span>
+              </div>
+
+              <div class="scan-inputs-row">
+                <div class="form-field" style="flex:1">
+                  <label class="field-label" for="scan-cidr">TARGET SUBNET CIDR</label>
+                  <input type="text" class="field-input mono" id="scan-cidr" placeholder="auto-detect (e.g. 192.168.20.0/24)" />
+                </div>
+                <div class="form-field" style="width:128px; flex-shrink:0">
+                  <label class="field-label" for="scan-timeout">TIMEOUT (S)</label>
+                  <input type="number" class="field-input mono" id="scan-timeout" value="3" min="1" max="60" />
+                </div>
+              </div>
+
+              <div class="scan-switches">
+                <label class="tac-switch">
+                  <input type="checkbox" id="scan-resolve" checked />
+                  <span class="tac-switch-track"><span class="tac-switch-thumb"></span></span>
+                  <span class="tac-switch-text">
+                    <strong>Resolve Hostnames &amp; Fingerprint</strong>
+                    <small>mDNS, NetBIOS, SSDP, TTL &amp; port signatures</small>
+                  </span>
+                </label>
+
+                <label class="tac-switch">
+                  <input type="checkbox" id="scan-vendor" />
+                  <span class="tac-switch-track"><span class="tac-switch-thumb"></span></span>
+                  <span class="tac-switch-text">
+                    <strong>Online OUI Vendor Lookup</strong>
+                    <small>Query external registry for unknown MAC prefixes</small>
+                  </span>
+                </label>
+              </div>
+
+              <div class="scan-cta-row">
+                <button class="scan-exec-btn" id="scan-btn">
+                  <svg class="scan-exec-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                    <circle cx="12" cy="12" r="9"/>
+                    <circle cx="12" cy="12" r="3"/>
+                    <path d="M12 3v3M12 18v3M3 12h3M18 12h3"/>
+                  </svg>
+                  <span id="scan-btn-label">EXECUTE ARP SWEEP</span>
+                </button>
+                <div class="scan-cmd-preview mono" id="scan-cmd-preview">$ specter scan --timeout 3</div>
+              </div>
+            </div>
+          </div>
+
+          <div id="scan-results-wrap" style="display:none">
+            <div class="card">
+              <div class="card-header">
+                <h2 class="card-title">Discovered Hosts</h2>
+                <span class="pill pill--cyan" id="scan-count-pill">0 devices</span>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr><th>IP</th><th>MAC</th><th>Hostname</th><th>Vendor</th><th></th></tr>
+                  </thead>
+                  <tbody id="scan-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ── Panel: Heatmap ──────────────────────────────────────── -->
+      <div id="panel-heatmap" class="panel">
+        <div class="topo-shell card">
+          <div class="topo-toolbar">
+            <div>
+              <div class="topo-title-row">
+                <h2 class="sched-hero-title">WI-FI SIGNAL HEATMAP</h2>
+                <div id="heatmap-status" class="pill pill--muted" style="font-size:10px;">READY</div>
+              </div>
+              <div class="topo-sub">Sketch floor plan walls or upload an image, then walk room-to-room clicking to sample live RSSI</div>
+            </div>
+            <div class="topo-controls">
+              <div class="topo-seg">
+                <button id="hm-mode-measure" class="topo-seg-btn tab active">MEASURE</button>
+                <button id="hm-mode-draw" class="topo-seg-btn tab">DRAW WALLS</button>
+              </div>
+              <label class="btn btn--ghost topbar-btn" style="cursor:pointer;" title="Upload Floor Plan Image">
+                UPLOAD MAP
+                <input type="file" id="heatmap-upload" accept="image/png, image/jpeg" style="display:none;" />
+              </label>
+              <button class="btn btn--ghost topbar-btn" id="heatmap-clear-btn" title="Clear Heatmap Data and Drawings">CLEAR</button>
+              <button class="scan-exec-btn" style="padding:6px 14px; font-size:11px;" id="heatmap-finalize-btn" title="Export and view the final map">EXPORT PNG</button>
+            </div>
+          </div>
+          <div class="heatmap-container" id="heatmap-container">
+            <canvas id="heatmap-bg-layer"></canvas>
+            <canvas id="heatmap-data-layer"></canvas>
+            <div id="heatmap-instructions">
+              Click anywhere on the grid (or upload a floor plan) to plot your Wi-Fi signal strength at that spot.
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Heatmap Finalize Modal -->
+      <div id="heatmap-modal" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.85); z-index:9999; flex-direction:column; align-items:center; justify-content:center; backdrop-filter: blur(4px);">
+        <div style="background:var(--bg); padding:24px; border-radius:12px; max-width:90vw; max-height:90vh; display:flex; flex-direction:column; gap:16px; border: 1px solid var(--border); box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.5);">
+          <h2 class="card-title">Finalized Heatmap</h2>
+          <img id="heatmap-result-img" style="max-width:100%; max-height: calc(90vh - 150px); border:1px solid var(--border); border-radius: 8px;" />
+          <div style="display:flex; gap:12px; justify-content:flex-end;">
+            <button class="btn btn--ghost" onclick="document.getElementById('heatmap-modal').style.display='none'">Close</button>
+            <a id="heatmap-download-link" download="wifi-heatmap.png" class="btn btn--primary" style="text-decoration: none; text-align: center;">Download Image</a>
+          </div>
+        </div>
+      </div>
+
+      <!-- ── Panel: Monitor ──────────────────────────────────────── -->
+      <section class="panel" id="panel-monitor">
+        <div class="monitor-layout">
+          <div class="monitor-ctrl card">
+            <div class="monitor-state" id="monitor-state-bar">
+              <div class="monitor-orb" id="monitor-orb"></div>
+              <span id="monitor-state-text">Stopped</span>
+            </div>
+
+            <div class="form-field">
+              <label class="field-label">SCAN INTERVAL (S)</label>
+              <input type="number" class="field-input mono" id="mon-interval" value="30" min="5" />
+            </div>
+            <div class="form-field">
+              <label class="field-label">TARGET SUBNET</label>
+              <input type="text" class="field-input mono" id="mon-cidr" placeholder="auto-detect" />
+            </div>
+            <label class="tac-switch" style="margin-top:4px; padding:8px 10px;">
+              <input type="checkbox" id="mon-resolve" checked />
+              <span class="tac-switch-track"><span class="tac-switch-thumb"></span></span>
+              <span class="tac-switch-text"><strong>Resolve Hostnames</strong></span>
+            </label>
+
+            <div class="monitor-actions">
+              <button class="scan-exec-btn" style="flex:1; padding:9px 12px;" id="mon-start-btn">▶ START</button>
+              <button class="btn btn--danger" style="flex:1; margin-bottom:0; font-family:'JetBrains Mono',monospace; font-size:11.5px;" id="mon-stop-btn" disabled>■ STOP</button>
+            </div>
+
+            <div class="monitor-mini-stats">
+              <div class="mini-stat">
+                <div class="mini-stat-val" id="mon-stat-joined">0</div>
+                <div class="mini-stat-lbl">Joined</div>
+              </div>
+              <div class="mini-stat">
+                <div class="mini-stat-val" id="mon-stat-left">0</div>
+                <div class="mini-stat-lbl">Left</div>
+              </div>
+              <div class="mini-stat">
+                <div class="mini-stat-val mini-stat-val--amber" id="mon-stat-new">0</div>
+                <div class="mini-stat-lbl">New</div>
+              </div>
+              <div class="mini-stat">
+                <div class="mini-stat-val mini-stat-val--cyan" id="mon-stat-online">—</div>
+                <div class="mini-stat-lbl">Online</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="monitor-feed card">
+            <div class="card-header">
+              <h2 class="card-title">Live Feed</h2>
+              <button class="btn-icon" id="mon-clear-btn" title="Clear log">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" width="16" height="16"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+              </button>
+            </div>
+            <div class="monitor-log" id="monitor-log">
+              <div class="log-empty">Start monitoring to see live events here.</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ── Tools Panel ───────────────────────────────── -->
+      <section class="panel" id="panel-tools">
+        <div class="sched-hero card" style="margin-bottom:18px; padding:16px 20px;">
+          <div class="sched-hero-info">
+            <div class="sched-hero-title-row">
+              <h2 class="sched-hero-title">NETWORK DIAGNOSTIC TOOLS</h2>
+              <div class="topo-seg">
+                <button class="topo-seg-btn tool-tab active" data-tool="ports" id="ttab-ports">TCP PORT SCANNER</button>
+                <button class="topo-seg-btn tool-tab" data-tool="trace" id="ttab-trace">TRACEROUTE</button>
+              </div>
+            </div>
+            <p class="sched-hero-sub">Probe open TCP ports with built-in hardening guides or trace hop-by-hop routing paths.</p>
+          </div>
+        </div>
+
+        <!-- Port Scanner -->
+        <div class="tool-panel active" id="tool-ports">
+          <div class="card tool-form">
+            <div class="form-row-3">
+              <div class="form-field">
+                <label class="field-label">TARGET IP</label>
+                <input type="text" class="field-input mono" id="ports-target" placeholder="192.168.1.1" />
+              </div>
+              <div class="form-field">
+                <label class="field-label">PORT RANGE <small style="color:var(--muted)">(blank = common ports)</small></label>
+                <input type="text" class="field-input mono" id="ports-range" placeholder="22,80,443 or 1-1000" />
+              </div>
+              <div class="form-field">
+                <label class="field-label">TIMEOUT (S)</label>
+                <input type="number" class="field-input mono" id="ports-timeout" value="0.5" step="0.1" min="0.1" />
+              </div>
+            </div>
+            <button class="scan-exec-btn" id="ports-btn">EXECUTE PORT SCAN</button>
+          </div>
+          <div id="ports-results"></div>
+        </div>
+
+        <!-- Traceroute -->
+        <div class="tool-panel" id="tool-trace">
+          <div class="card tool-form">
+            <div class="form-row-2">
+              <div class="form-field">
+                <label class="field-label">TARGET (IP OR HOSTNAME)</label>
+                <input type="text" class="field-input mono" id="trace-target" placeholder="8.8.8.8" />
+              </div>
+              <div class="form-field">
+                <label class="field-label">MAX HOPS</label>
+                <input type="number" class="field-input mono" id="trace-maxhops" value="30" min="1" max="64" />
+              </div>
+            </div>
+            <button class="scan-exec-btn" id="trace-btn">EXECUTE TRACEROUTE</button>
+          </div>
+          <div id="trace-results"></div>
+        </div>
+      </section>
+
+      <!-- ── Panel: Schedules ───────────────────────────────────── -->
+      <section class="panel" id="panel-schedules">
+        <div class="sched-layout">
+          <div class="sched-hero card">
+            <div class="sched-hero-info">
+              <div class="sched-hero-title-row">
+                <h2 class="sched-hero-title">SCHEDULED ACCESS CONTROL</h2>
+                <span class="pill pill--muted" id="sched-count-pill">0 RULES</span>
+              </div>
+              <p class="sched-hero-sub">
+                Enforce recurring IPv4/IPv6 block windows automatically in the background — including overnight bedtime windows (e.g. 22:00 → 07:00).
+              </p>
+            </div>
+            <div class="sched-hero-actions">
+              <button class="scan-exec-btn" id="add-schedule-btn">
+                <svg class="scan-exec-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+                  <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
+                </svg>
+                <span>NEW SCHEDULE</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="card table-card">
+            <div class="table-wrap">
+              <table class="data-table" id="schedules-table">
+                <thead>
+                  <tr>
+                    <th>Device &amp; Rule</th>
+                    <th>Active Days</th>
+                    <th>Window</th>
+                    <th>Status</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="schedules-tbody">
+                  <tr>
+                    <td colspan="5" class="empty-row">
+                      <div class="sched-empty">
+                        <div class="sched-empty-title">No scheduled rules configured</div>
+                        <div class="sched-empty-sub">Create a schedule to automatically block a device during bedtime, study hours, or maintenance windows.</div>
+                      </div>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ── Panel: Topology ───────────────────────────────────── -->
+      <section class="panel" id="panel-topology">
+        <div class="topo-shell card">
+          <div class="topo-toolbar">
+            <div class="topo-toolbar-left">
+              <div>
+                <div class="topo-title-row">
+                  <h2 class="sched-hero-title">NETWORK TOPOLOGY</h2>
+                  <span class="pill pill--cyan" id="topo-stats-pill">0 NODES</span>
+                </div>
+                <div class="topo-sub">Drag nodes to rearrange · scroll to zoom · click any node for live telemetry &amp; actions</div>
+              </div>
+            </div>
+            <div class="topo-controls">
+              <input type="text" class="field-input mono topo-search" id="topo-search" placeholder="Highlight IP / name…" />
+              <div class="topo-seg" id="topo-layout-seg" title="Layout mode">
+                <button class="topo-seg-btn active" data-layout="radial" onclick="setTopoLayout('radial')">RADIAL</button>
+                <button class="topo-seg-btn" data-layout="cluster" onclick="setTopoLayout('cluster')">CLUSTER</button>
+              </div>
+              <div class="topo-seg" id="topo-filter-seg" title="Filter nodes">
+                <button class="topo-seg-btn active" data-filter="all" onclick="setTopoFilter('all')">ALL</button>
+                <button class="topo-seg-btn" data-filter="online" onclick="setTopoFilter('online')">ONLINE</button>
+                <button class="topo-seg-btn" data-filter="unknown" onclick="setTopoFilter('unknown')">UNKNOWN</button>
+                <button class="topo-seg-btn" data-filter="blocked" onclick="setTopoFilter('blocked')">BLOCKED</button>
+              </div>
+              <div class="topo-zoom-btns">
+                <button class="btn btn--ghost topbar-btn" title="Zoom in" onclick="zoomTopology(1.18)">+</button>
+                <button class="btn btn--ghost topbar-btn" title="Zoom out" onclick="zoomTopology(0.85)">−</button>
+                <button class="btn btn--ghost topbar-btn" title="Reset view" onclick="resetTopologyView()">⌖</button>
+                <button class="btn btn--ghost topbar-btn" title="Export PNG" onclick="exportTopologyPng()">PNG</button>
+                <button class="btn btn--ghost topbar-btn" id="topology-refresh-btn">↻ SYNC</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="topo-stage">
+            <canvas id="topology-canvas"></canvas>
+
+            <!-- Slide-in Node Inspector Drawer -->
+            <aside class="topo-inspector" id="topo-inspector">
+              <div class="topo-insp-head">
+                <span class="mono" style="font-size:10.5px;color:var(--cyan);letter-spacing:0.1em">NODE TELEMETRY</span>
+                <button class="btn-icon" style="width:24px;height:24px;font-size:12px" onclick="closeTopoInspector()">✕</button>
+              </div>
+              <div id="topo-insp-body"></div>
+            </aside>
+          </div>
+
+          <div class="topo-legend">
+            <span><span class="topo-leg-dot" style="background:#00e5ff"></span>Gateway</span>
+            <span><span class="topo-leg-dot" style="background:#10b981"></span>Online (Trusted)</span>
+            <span><span class="topo-leg-dot" style="background:#f59e0b"></span>Online (Unknown)</span>
+            <span><span class="topo-leg-dot" style="background:#ef4444"></span>Blocked</span>
+            <span><span class="topo-leg-dot" style="background:#64748b"></span>Offline</span>
+            <span class="topo-leg-hint mono" id="topo-zoom-readout">100%</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- ── Panel: Security Audit ──────────────────────────────── -->
+      <section class="panel" id="panel-audit">
+        <div class="audit-hero card">
+          <div class="audit-score-wrap">
+            <div class="audit-gauge gauge--emerald" id="audit-gauge">
+              <div class="audit-score-num" id="audit-score-num">—</div>
+              <div class="audit-score-grade" id="audit-score-grade">GRADE —</div>
+            </div>
+          </div>
+          <div class="audit-hero-info">
+            <div class="audit-hero-title-row">
+              <h2 class="audit-hero-title" id="audit-hero-status">Network Health & Vulnerability Audit</h2>
+              <span class="pill" id="audit-hero-badge" style="font-size:11px">READY</span>
+            </div>
+            <p class="audit-hero-desc" id="audit-hero-desc">
+              Non-destructive security scan evaluating active LAN devices against critical open ports (Telnet, Android ADB, exposed databases), plain-text credentials, and router admin hardening.
+            </p>
+            <div class="audit-summary-pills">
+              <span class="pill pill--red" id="pill-crit-count">0 Critical</span>
+              <span class="pill pill--orange" id="pill-high-count">0 High</span>
+              <span class="pill pill--yellow" id="pill-med-count">0 Medium</span>
+              <span class="pill pill--blue" id="pill-low-count">0 Low</span>
+              <span class="pill pill--muted" id="pill-devs-count">0 Devices Audited</span>
+            </div>
+            <div class="audit-actions" style="margin-top:14px; display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+              <button class="scan-exec-btn" id="run-audit-btn" onclick="triggerAudit()">
+                EXECUTE SECURITY AUDIT
+              </button>
+              <button class="btn btn--ghost topbar-btn" id="export-audit-btn" onclick="exportAuditReport()">
+                EXPORT MARKDOWN
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Audit Score Trend Card -->
+        <div class="card" style="margin-top:20px;">
+          <div class="card-header" style="margin-bottom:10px;">
+            <h3 class="card-title">📈 Security Score Trend</h3>
+            <span class="pill pill--muted" id="audit-trend-delta" style="font-size:11px;">No history yet</span>
+          </div>
+          <div class="audit-trend-wrap">
+            <canvas id="audit-trend-canvas" height="120"></canvas>
+          </div>
+        </div>
+
+        <!-- Audit Findings Card -->
+        <div class="card" style="margin-top:20px;">
+          <div class="card-header">
+            <h3 class="card-title">Security Findings & Recommendations</h3>
+            <div class="filter-pills" id="audit-filter-pills">
+              <button class="filter-btn active" data-filter="all" onclick="filterAuditFindings('all')">All</button>
+              <button class="filter-btn" data-filter="critical" onclick="filterAuditFindings('critical')">Critical</button>
+              <button class="filter-btn" data-filter="high" onclick="filterAuditFindings('high')">High</button>
+              <button class="filter-btn" data-filter="medium" onclick="filterAuditFindings('medium')">Medium</button>
+              <button class="filter-btn" data-filter="low" onclick="filterAuditFindings('low')">Low</button>
+            </div>
+          </div>
+          <div class="audit-findings-list" id="audit-findings-list">
+            <div class="list-placeholder">Click "Run Full Security Audit" to inspect your network for vulnerabilities.</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ── Panel: Live Bandwidth Monitor ─────────────────────── -->
+      <section class="panel" id="panel-bandwidth">
+        <div class="bw-toolbar card">
+          <div class="bw-toolbar-left">
+            <button class="scan-exec-btn" style="padding:8px 16px;" id="bw-start-btn" onclick="startBandwidth()">▶ START CAPTURE</button>
+            <button class="btn btn--danger" style="margin-bottom:0; font-family:'JetBrains Mono',monospace; font-size:11.5px;" id="bw-stop-btn" onclick="stopBandwidth()" disabled>■ STOP</button>
+            <button class="btn btn--ghost topbar-btn" id="bw-reset-btn" onclick="resetBandwidth()">↺ RESET</button>
+            <label class="tac-switch" style="padding:5px 10px;" title="Capture all packets visible on this interface">
+              <input type="checkbox" id="bw-promisc" checked />
+              <span class="tac-switch-track"><span class="tac-switch-thumb"></span></span>
+              <span class="tac-switch-text"><strong>Promiscuous Mode</strong></span>
+            </label>
+          </div>
+          <div class="bw-toolbar-right">
+            <span class="pill pill--muted" id="bw-state-pill">STOPPED</span>
+          </div>
+        </div>
+
+        <div class="stats-grid" style="margin-top:16px">
+          <div class="stat-card">
+            <div class="stat-icon stat-icon--cyan">⬇️</div>
+            <div class="stat-body">
+              <div class="stat-val stat-val--sm mono" id="bw-rx-val">0 B/s</div>
+              <div class="stat-lbl">Download Rate</div>
+            </div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-icon stat-icon--purple">⬆️</div>
+            <div class="stat-body">
+              <div class="stat-val stat-val--sm mono" id="bw-tx-val">0 B/s</div>
+              <div class="stat-lbl">Upload Rate</div>
+            </div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-icon stat-icon--emerald">📡</div>
+            <div class="stat-body">
+              <div class="stat-val stat-val--sm" id="bw-talkers-val">0</div>
+              <div class="stat-lbl">Active Talkers</div>
+            </div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-icon stat-icon--amber">🔥</div>
+            <div class="stat-body">
+              <div class="stat-val stat-val--sm" id="bw-top-val" style="font-size:15px">—</div>
+              <div class="stat-lbl" id="bw-top-lbl">Top Consumer</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card" style="margin-top:16px">
+          <div class="card-header">
+            <h3 class="card-title">Real-Time Throughput (60s window)</h3>
+            <div class="bw-legend">
+              <span><span class="bw-dot bw-dot--rx"></span>Download</span>
+              <span><span class="bw-dot bw-dot--tx"></span>Upload</span>
+            </div>
+          </div>
+          <div class="bw-chart-wrap">
+            <canvas id="bw-chart" height="170"></canvas>
+          </div>
+        </div>
+
+        <div class="card table-card" style="margin-top:16px">
+          <div class="card-header" style="padding:16px 20px; margin-bottom:0">
+            <h3 class="card-title">Top Talkers by Live Speed</h3>
+            <span class="text-muted" style="font-size:11px">Note: On switched Wi-Fi/LAN, captures traffic visible to this adapter (full-LAN when run on gateway/Pi).</span>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Device</th>
+                  <th>IP</th>
+                  <th>Download</th>
+                  <th>Upload</th>
+                  <th style="min-width:140px">Share</th>
+                  <th>Total</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="bw-tbody">
+                <tr><td colspan="7" class="empty-row">Click "Start Capture" (requires Administrator / sudo) to monitor live bandwidth.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+    </div><!-- /panels-wrap -->
+
+    <footer class="term-statusbar" id="term-statusbar">
+      <div class="sb-left">
+        <span class="sb-item"><span class="sb-dot" id="sb-link-dot"></span><span id="sb-link-txt">SSE:INIT</span></span>
+        <span class="sb-sep">|</span>
+        <span class="sb-item">HOST <strong id="sb-host">—</strong></span>
+        <span class="sb-sep">|</span>
+        <span class="sb-item">GW <strong id="sb-gw">—</strong></span>
+        <span class="sb-sep">|</span>
+        <span class="sb-item">NET <strong id="sb-net">—</strong></span>
+      </div>
+      <div class="sb-right">
+        <span class="sb-hint"><kbd>1</kbd>-<kbd>9</kbd> tabs</span>
+        <span class="sb-hint"><kbd>/</kbd> search</span>
+        <span class="sb-hint"><kbd>ESC</kbd> close</span>
+      </div>
+    </footer>
+  </div><!-- /main -->
+</div><!-- /app -->
+
+
+<!-- ── Modal ────────────────────────────────────────────── -->
+<div class="modal-overlay" id="modal-overlay">
+  <div class="modal" id="modal-box">
+    <button class="modal-close" id="modal-close-btn">✕</button>
+    <div id="modal-content"></div>
+  </div>
+</div>
+
+<!-- ── Toasts ────────────────────────────────────────────── -->
+<div class="toast-container" id="toast-container"></div>
+
+<script src="app.js"></script>
+</body>
+</html>

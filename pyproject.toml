@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "specter"
+version = "1.0.0"
+description = "Stealth network monitoring, ARP scanning, device fingerprinting, security auditing, blocking, and Wi-Fi heatmap"
+requires-python = ">=3.8"
+dependencies = [
+    "scapy>=2.5.0",
+    "tabulate>=0.9.0",
+    "flask>=3.0.0",
+    "flask-cors>=4.0.0",
+    "zeroconf>=0.38.0",
+]
+
+[project.scripts]
+specter = "netwatch.cli:main"
+netwatch = "netwatch.cli:main"
+
+[tool.setuptools]
+packages = ["netwatch"]
