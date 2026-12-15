@@ -288,10 +288,10 @@ function typeTerminalCommand(cmd) {
   }, 14);
 }
 
-function navigateTo(tab) {
-  // Allow reload only if switching to a different tab
+function navigateTo(tab, force = false) {
+  // Allow reload only if switching to a different tab (or forced on initial boot)
   const isSameTab = state.tab === tab;
-  if (isSameTab) return;   // clicking same nav item again — do nothing
+  if (isSameTab && !force) return;   // clicking same nav item again — do nothing
   state.tab = tab;
 
   document.querySelectorAll('.nav-item').forEach(el =>
@@ -1584,8 +1584,8 @@ function init() {
   // Start SSE connection
   setupSSE();
 
-  // Load initial panel
-  navigateTo('dashboard');
+  // Load initial panel (force=true since state.tab defaults to 'dashboard')
+  navigateTo('dashboard', true);
 
   // Periodic dashboard refresh (every 30s)
   setInterval(() => {
