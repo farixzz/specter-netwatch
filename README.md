@@ -1,11 +1,11 @@
 # 👻 Specter (NetWatch)
 
-> A cross-platform **stealth network intelligence & security** toolkit — discover and fingerprint every device, audit LAN vulnerabilities, track live bandwidth hogs, send instant intruder push alerts, wake sleeping PCs, block intruders, and map your Wi-Fi signal from a single glassmorphic web dashboard.
+> A cross-platform **network intelligence & defense** console — discover and fingerprint every device, monitor live DNS queries for trackers and suspicious beacons, sync exact DHCP hostnames from your router, audit LAN vulnerabilities, track live bandwidth hogs, send instant intruder push alerts, wake sleeping PCs, enforce access controls, and map your Wi-Fi signal from a single tactical web dashboard.
 
 [![Python](https://img.shields.io/badge/Python-3.8%2B-3776AB?style=flat-square&logo=python&logoColor=white)](https://python.org)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20macOS-informational?style=flat-square)](https://github.com)
 [![Docker](https://img.shields.io/badge/Docker-Ready-2496ED?style=flat-square&logo=docker&logoColor=white)](docker-compose.yml)
-[![CI](https://img.shields.io/badge/Tests-34%20Passing-brightgreen?style=flat-square)](.github/workflows/ci.yml)
+[![CI](https://img.shields.io/badge/Tests-45%20Passing-brightgreen?style=flat-square)](.github/workflows/ci.yml)
 [![License](https://img.shields.io/badge/License-MIT-green?style=flat-square)](LICENSE)
 
 ---
@@ -19,6 +19,8 @@
 | 💡 **Smart Name Suggestions** | Multi-protocol name discovery (mDNS, NetBIOS, UDP SSDP/UPnP, DHCP leases, router HTTP titles) + 1-click suggested aliases persisted in SQLite |
 | 🛡️ **Security Audit & Health Score** | 1-click LAN vulnerability scanner scoring your network **0–100 (A+ to F)** with a score-over-time trend chart, actionable **Block / Port Scan** buttons, and Markdown report export |
 | 📈 **Live Bandwidth Monitor** | Real-time per-device download/upload speeds (`KB/s`, `MB/s`), 60-second dual-line throughput chart, relative share bars, and `🔥 TOP HOG` detection |
+| 🌐 **DNS Query & Connection Monitor** | Real-time port-53 DNS query sniffer with SSE streaming, clickable filter cards (**Total**, **Unique Domains**, **Trackers / Telemetry**, **Suspicious / Flagged**), high-entropy beacon heuristics, and CSV export |
+| 🔌 **Authenticated Router Integration** | Self-service adapters for **OpenWrt (ubus)**, **MikroTik (RouterOS v7 REST)**, **Ubiquiti UniFi / UDM**, and **AdGuard Home / Generic JSON** using your own admin credentials to sync exact DHCP hostnames and optional native router-level MAC blocking |
 | 🚨 **Intruder Push Alerts** | Mark devices as **🛡️ Trusted** vs. **⚠️ Unknown** and fire instant **Discord, Telegram, or ntfy.sh** push notifications when an unrecognized MAC joins your Wi-Fi |
 | ⚡ **Wake-on-LAN & Ping Latency** | 1-click UDP Magic Packet wake (`netwatch wake` or dashboard `⚡`) + color-coded live RTT latency pills (`ms`) |
 | 🔒 **Device Blocking & Scheduling** | Cut IPv4 (ARP) + IPv6 (NDP) traffic via detached background daemons, timed pauses, and recurring schedules (including overnight bedtime windows) |
@@ -185,24 +187,25 @@ netwatch/
 ├── fingerprint.py  # 5-signal OS/device classifier + smart name suggestions
 ├── audit.py        # Non-destructive LAN vulnerability auditor & 0–100 health score
 ├── bandwidth.py    # Live Scapy packet-byte counter, 60s history & top-hog detector
+├── dns_monitor.py  # Real-time DNS query capture, tracker/beacon classifier & SSE ring buffer
+├── router_api.py   # Authenticated OpenWrt, MikroTik, UniFi & Generic JSON DHCP/MAC adapters
 ├── alerts.py       # Zero-dependency Discord, Telegram & ntfy.sh push dispatcher
-├── blocker.py      # Detached block/pause/unblock orchestrator
-├── daemon.py       # IPv4 ARP + IPv6 NDP spoofing worker process
+├── blocker.py      # Detached block/pause/unblock orchestrator with stale-PID & router tracking
+├── daemon.py       # Background network access control worker process
 ├── monitor.py      # Continuous LAN diff & CLI monitor
-├── db.py           # SQLite storage (sightings, actions, aliases, schedules, audits, trust, settings)
+├── db.py           # SQLite storage in WAL mode (sightings, actions, aliases, schedules, audits, trust, settings)
 ├── utils.py        # mDNS, NetBIOS, UDP SSDP/UPnP, DHCP leases, WoL & ping latency
-├── portscan.py     # Concurrent TCP connect port scanner
+├── portscan.py     # Concurrent TCP connect port scanner & interactive hardening guides
 ├── traceroute.py   # Cross-platform traceroute (tracert / traceroute)
 ├── vendor.py       # OUI MAC-to-vendor lookup (offline + cached online)
-├── cli.py          # Command-line interface (`specter` / `netwatch`)
-└── router_api.py   # Pluggable router MAC-filtering client stub
+└── cli.py          # Command-line interface (`specter` / `netwatch`)
 
 web/
-├── index.html      # Single-page dashboard shell (10 panels)
-├── style.css       # Glassmorphic dark theme (Vanilla CSS)
-└── app.js          # Full SPA: SSE, audit sparkline, bandwidth chart, heatmap, topology
+├── index.html      # Single-page tactical console shell (11 panels)
+├── style.css       # Tactical cyber-command dark theme (Vanilla CSS)
+└── app.js          # Full SPA: SSE, DNS sniffer, router sync, audit sparkline, bandwidth chart, heatmap, topology
 
-tests/              # 34 automated unit tests (db, api, auth, schedules, audit, bandwidth, WoL, alerts)
+tests/              # 45 automated unit tests (db, api, auth, schedules, audit, bandwidth, DNS, router, blocker, WoL, alerts)
 Dockerfile          # Container image for Linux / Raspberry Pi
 docker-compose.yml  # One-command host-network deployment
 run_web.py          # Dashboard launcher with CLI flags (--host, --port, --token)
@@ -222,9 +225,9 @@ CI automatically runs syntax checks and the full test suite on every push via [`
 
 ## 💾 Data Storage & Extending
 
-- **SQLite database:** `~/.netwatch.db` (sightings, actions, custom aliases, schedules, persisted audit history, trusted devices, and alert settings)
+- **SQLite database:** `~/.netwatch.db` (WAL mode — sightings, actions, custom aliases, schedules, persisted audit history, trusted devices, router config, and alert settings)
 - **Active block state:** `~/.netwatch_blocks/*.json`
-- **Router integration:** Implement `RouterClient` in `netwatch/router_api.py` and register it in `ROUTERS` for native router-level MAC filtering.
+- **Router integration:** Click **`ROUTER`** in the top bar to connect your own OpenWrt, MikroTik, UniFi, or AdGuard Home endpoint, or extend `RouterClient` in `netwatch/router_api.py`.
 
 ---
 

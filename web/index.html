@@ -102,6 +102,16 @@
         <span class="nav-badge nav-badge--pulse" id="nav-bw-badge" style="display:none">LIVE</span>
       </button>
 
+      <button class="nav-item" data-tab="dns" id="nav-dns">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="10"/>
+          <path d="M2 12h20"/>
+          <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>
+        </svg>
+        <span>DNS Monitor</span>
+        <span class="nav-badge nav-badge--pulse" id="nav-dns-badge" style="display:none">LIVE</span>
+      </button>
+
       <button class="nav-item" data-tab="tools" id="nav-tools">
         <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
           <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.77 3.77z"/>
@@ -147,6 +157,7 @@
         <h1 class="topbar-title" id="topbar-title" style="display:none">Dashboard</h1>
       </div>
       <div class="topbar-right">
+        <button id="router-settings-btn" class="btn btn--ghost topbar-btn" title="Connect your own router (OpenWrt / MikroTik / UniFi / AdGuard) for exact DHCP hostnames" onclick="openRouterModal()">ROUTER</button>
         <button id="alerts-settings-btn" class="btn btn--ghost topbar-btn" title="Configure Discord / Telegram / ntfy intruder alerts" onclick="openAlertsModal()">ALERTS</button>
         <button id="notif-toggle-btn" class="btn btn--ghost topbar-btn" title="Toggle desktop notifications">NOTIFY</button>
         <div class="connection-status" id="connection-status">
@@ -443,13 +454,16 @@
       </div>
 
       <!-- Heatmap Finalize Modal -->
-      <div id="heatmap-modal" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.85); z-index:9999; flex-direction:column; align-items:center; justify-content:center; backdrop-filter: blur(4px);">
-        <div style="background:var(--bg); padding:24px; border-radius:12px; max-width:90vw; max-height:90vh; display:flex; flex-direction:column; gap:16px; border: 1px solid var(--border); box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.5);">
-          <h2 class="card-title">Finalized Heatmap</h2>
-          <img id="heatmap-result-img" style="max-width:100%; max-height: calc(90vh - 150px); border:1px solid var(--border); border-radius: 8px;" />
-          <div style="display:flex; gap:12px; justify-content:flex-end;">
+      <div id="heatmap-modal" style="display:none; position:fixed; inset:0; background:rgba(3,6,14,0.88); z-index:9999; flex-direction:column; align-items:center; justify-content:center; backdrop-filter: blur(6px);">
+        <div style="background:rgba(9,14,26,0.96); padding:22px 24px; border-radius:8px; max-width:90vw; max-height:90vh; display:flex; flex-direction:column; gap:16px; border: 1px solid rgba(0,229,255,0.25); box-shadow: 0 24px 48px rgba(0, 0, 0, 0.7);">
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:16px;">
+            <h2 class="card-title" style="font-family:'JetBrains Mono',monospace; letter-spacing:0.08em; text-transform:uppercase;">FINALIZED WI-FI HEATMAP</h2>
+            <span class="pill pill--cyan" style="font-size:10px;">PNG EXPORT READY</span>
+          </div>
+          <img id="heatmap-result-img" style="max-width:100%; max-height: calc(90vh - 150px); border:1px solid var(--border); border-radius: 6px;" />
+          <div style="display:flex; gap:12px; justify-content:flex-end; align-items:center;">
             <button class="btn btn--ghost" onclick="document.getElementById('heatmap-modal').style.display='none'">Close</button>
-            <a id="heatmap-download-link" download="wifi-heatmap.png" class="btn btn--primary" style="text-decoration: none; text-align: center;">Download Image</a>
+            <a id="heatmap-download-link" download="wifi-heatmap.png" class="scan-exec-btn" style="text-decoration: none; text-align: center; padding: 8px 16px;">DOWNLOAD PNG</a>
           </div>
         </div>
       </div>
@@ -834,6 +848,115 @@
         </div>
       </section>
 
+      <!-- ── Panel: DNS Query & Connection Monitor ─────────────── -->
+      <section class="panel" id="panel-dns">
+        <div class="bw-toolbar card">
+          <div class="bw-toolbar-left">
+            <button class="scan-exec-btn" style="padding:8px 16px;" id="dns-start-btn" onclick="startDnsMonitor()">▶ START DNS CAPTURE</button>
+            <button class="btn btn--danger" style="margin-bottom:0; font-family:'JetBrains Mono',monospace; font-size:11.5px;" id="dns-stop-btn" onclick="stopDnsMonitor()" disabled>■ STOP</button>
+            <button class="btn btn--ghost topbar-btn" id="dns-reset-btn" onclick="resetDnsMonitor()">↺ RESET</button>
+            <button class="btn btn--ghost topbar-btn" onclick="exportDnsCsv()">EXPORT CSV</button>
+            <label class="tac-switch" style="padding:5px 10px;" title="Capture DNS queries visible on this adapter">
+              <input type="checkbox" id="dns-promisc" checked />
+              <span class="tac-switch-track"><span class="tac-switch-thumb"></span></span>
+              <span class="tac-switch-text"><strong>Promiscuous Mode</strong></span>
+            </label>
+          </div>
+          <div class="bw-toolbar-right">
+            <span class="pill pill--muted" id="dns-state-pill">STOPPED</span>
+          </div>
+        </div>
+
+        <div class="stats-grid" style="margin-top:16px">
+          <div class="stat-card dns-stat-btn active" id="dns-card-total" onclick="clickDnsStatCard('all')" title="Show all captured DNS queries">
+            <div class="stat-icon stat-icon--cyan">📡</div>
+            <div class="stat-body">
+              <div class="stat-val stat-val--sm mono" id="dns-total-val">0</div>
+              <div class="stat-lbl">Total Queries</div>
+            </div>
+          </div>
+          <div class="stat-card dns-stat-btn" id="dns-card-unique" onclick="clickDnsStatCard('unique')" title="Focus all unique queried domains">
+            <div class="stat-icon stat-icon--purple">🌐</div>
+            <div class="stat-body">
+              <div class="stat-val stat-val--sm mono" id="dns-unique-val">0</div>
+              <div class="stat-lbl">Unique Domains</div>
+            </div>
+          </div>
+          <div class="stat-card dns-stat-btn" id="dns-card-tracker" onclick="clickDnsStatCard('tracker')" title="Filter to Tracker & Telemetry domains">
+            <div class="stat-icon stat-icon--amber">👁️</div>
+            <div class="stat-body">
+              <div class="stat-val stat-val--sm mono" id="dns-tracker-val">0</div>
+              <div class="stat-lbl">Trackers / Telemetry</div>
+            </div>
+          </div>
+          <div class="stat-card dns-stat-btn" id="dns-card-suspicious" onclick="clickDnsStatCard('suspicious')" title="Filter to Suspicious & Flagged domains">
+            <div class="stat-icon stat-icon--red">🚨</div>
+            <div class="stat-body">
+              <div class="stat-val stat-val--sm mono" id="dns-susp-val">0</div>
+              <div class="stat-lbl">Suspicious / Flagged</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="dns-grid" style="margin-top:16px">
+          <!-- Left: Live Query Feed -->
+          <div class="card table-card">
+            <div class="card-header" style="padding:14px 18px; margin-bottom:0; gap:10px; flex-wrap:wrap;">
+              <h3 class="sched-hero-title">LIVE DNS QUERY STREAM</h3>
+              <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+                <input type="text" class="field-input mono topo-search" id="dns-search" placeholder="Filter domain or IP…" oninput="renderDnsTables()" />
+                <div class="topo-seg" id="dns-cat-seg">
+                  <button class="topo-seg-btn active" data-cat="all" onclick="setDnsFilter('all')">ALL</button>
+                  <button class="topo-seg-btn" data-cat="tracker" onclick="setDnsFilter('tracker')">TRACKERS</button>
+                  <button class="topo-seg-btn" data-cat="suspicious" onclick="setDnsFilter('suspicious')">SUSPICIOUS</button>
+                  <button class="topo-seg-btn" data-cat="cloud" onclick="setDnsFilter('cloud')">CLOUD</button>
+                </div>
+              </div>
+            </div>
+            <div class="table-wrap" style="max-height:420px; overflow-y:auto;">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Time</th>
+                    <th>Client</th>
+                    <th>Type</th>
+                    <th>Domain</th>
+                    <th>Tag</th>
+                  </tr>
+                </thead>
+                <tbody id="dns-feed-tbody">
+                  <tr><td colspan="5" class="empty-row">Click "START DNS CAPTURE" (Administrator / sudo) to inspect live DNS queries.</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div style="padding:8px 16px; border-top:1px solid var(--border); font-size:11px; color:var(--text-sec);">
+              Note: Captures unencrypted UDP/TCP port 53 DNS queries visible to this interface. Browsers using encrypted DNS-over-HTTPS (DoH) bypass port 53.
+            </div>
+          </div>
+
+          <!-- Right: Top Domains -->
+          <div class="card table-card">
+            <div class="card-header" style="padding:14px 18px; margin-bottom:0;">
+              <h3 class="sched-hero-title">TOP QUERIED DOMAINS</h3>
+            </div>
+            <div class="table-wrap" style="max-height:458px; overflow-y:auto;">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Domain</th>
+                    <th>Hits</th>
+                    <th>Tag</th>
+                  </tr>
+                </thead>
+                <tbody id="dns-top-tbody">
+                  <tr><td colspan="3" class="empty-row">No domains captured yet.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
     </div><!-- /panels-wrap -->
 
     <footer class="term-statusbar" id="term-statusbar">
@@ -847,7 +970,7 @@
         <span class="sb-item">NET <strong id="sb-net">—</strong></span>
       </div>
       <div class="sb-right">
-        <span class="sb-hint"><kbd>1</kbd>-<kbd>9</kbd> tabs</span>
+        <span class="sb-hint"><kbd>1</kbd>-<kbd>0</kbd> tabs</span>
         <span class="sb-hint"><kbd>/</kbd> search</span>
         <span class="sb-hint"><kbd>ESC</kbd> close</span>
       </div>

@@ -128,6 +128,13 @@ const state = {
   bwRunning: false,
   bwEvtSource: null,
   bwData: null,
+  dnsRunning: false,
+  dnsEvtSource: null,
+  dnsEvents: [],
+  dnsTopDomains: [],
+  dnsCounts: { total: 0, tracker: 0, suspicious: 0, cloud: 0, normal: 0 },
+  dnsUnique: 0,
+  dnsFilter: 'all',
 };
 
 // ── Toast ────────────────────────────────────────────────
@@ -255,6 +262,7 @@ const TAB_TITLES = {
   topology:  'Network Topology',
   audit:     'Security Audit',
   bandwidth: 'Live Bandwidth',
+  dns:       'DNS Monitor',
 };
 
 const TAB_COMMANDS = {
@@ -265,6 +273,7 @@ const TAB_COMMANDS = {
   audit:     './audit --vuln-score',
   monitor:   './monitor --sse-live',
   bandwidth: './bandwidth --top-talkers',
+  dns:       './dns-sniffer --port 53',
   tools:     './tools --net-diag',
   schedules: './schedules --enforce',
   topology:  './topology --lan-map',
@@ -311,6 +320,7 @@ function navigateTo(tab, force = false) {
   if (tab === 'heatmap')   initHeatmap();
   if (tab === 'audit')     loadAuditPanel();
   if (tab === 'bandwidth') initBandwidthPanel();
+  if (tab === 'dns')       initDnsPanel();
   if (tab === 'monitor')   initMonitorPanel();
   if (tab === 'schedules') loadSchedules();
   if (tab === 'topology')  { loadDashboard().then(() => drawTopology()); }
@@ -3233,7 +3243,7 @@ function runBootSequence() {
 
 const KEY_TAB_ORDER = [
   'dashboard', 'devices', 'scan', 'heatmap', 'audit',
-  'monitor', 'bandwidth', 'tools', 'schedules', 'topology',
+  'monitor', 'bandwidth', 'dns', 'tools', 'schedules', 'topology',
 ];
 
 document.addEventListener('keydown', e => {
@@ -3254,6 +3264,9 @@ document.addEventListener('keydown', e => {
   }
   if (e.key >= '1' && e.key <= '9') {
     const targetTab = KEY_TAB_ORDER[Number(e.key) - 1];
+    if (targetTab) navigateTo(targetTab);
+  } else if (e.key === '0') {
+    const targetTab = KEY_TAB_ORDER[9];
     if (targetTab) navigateTo(targetTab);
   }
 });
@@ -3301,6 +3314,401 @@ window.exportDevicesCsv = function() {
   a.click();
   URL.revokeObjectURL(url);
   toast(`Exported ${rows.length} device(s) to CSV`, 'success');
+};
+
+// ── Live DNS Query & Connection Monitor ───────────────────
+function _setupDnsSSE() {
+  if (state.dnsEvtSource) {
+    state.dnsEvtSource.close();
+    state.dnsEvtSource = null;
+  }
+  const tok = getApiToken();
+  const url = tok
+    ? `/api/dns/stream?token=${encodeURIComponent(tok)}`
+    : '/api/dns/stream';
+  const es = new EventSource(url);
+  state.dnsEvtSource = es;
+
+  es.addEventListener('dns_snapshot', e => {
+    try {
+      const snap = JSON.parse(e.data);
+      state.dnsRunning    = Boolean(snap.running);
+      state.dnsEvents     = snap.events || [];
+      state.dnsTopDomains = snap.top_domains || [];
+      state.dnsCounts     = snap.counts || state.dnsCounts;
+      state.dnsUnique     = snap.unique_domains || 0;
+      updateDnsControls();
+      if (state.tab === 'dns') renderDnsTables();
+    } catch { /* ignore */ }
+  });
+
+  es.addEventListener('dns_query', e => {
+    try {
+      const msg = JSON.parse(e.data);
+      if (msg.event) {
+        state.dnsEvents.unshift(msg.event);
+        if (state.dnsEvents.length > 250) state.dnsEvents.pop();
+      }
+      if (msg.counts)         state.dnsCounts     = msg.counts;
+      if (msg.top_domains)    state.dnsTopDomains = msg.top_domains;
+      if (msg.unique_domains !== undefined) state.dnsUnique = msg.unique_domains;
+      state.dnsRunning = true;
+      updateDnsControls();
+      if (state.tab === 'dns') renderDnsTables();
+    } catch { /* ignore */ }
+  });
+
+  es.addEventListener('dns_status', e => {
+    try {
+      const st = JSON.parse(e.data);
+      state.dnsRunning = Boolean(st.running);
+      updateDnsControls();
+    } catch { /* ignore */ }
+  });
+}
+
+function updateDnsControls() {
+  const startBtn = document.getElementById('dns-start-btn');
+  const stopBtn  = document.getElementById('dns-stop-btn');
+  const pill     = document.getElementById('dns-state-pill');
+  const badge    = document.getElementById('nav-dns-badge');
+
+  if (startBtn) startBtn.disabled = state.dnsRunning;
+  if (stopBtn)  stopBtn.disabled  = !state.dnsRunning;
+  if (pill) {
+    pill.textContent = state.dnsRunning ? 'CAPTURING LIVE' : 'STOPPED';
+    pill.className   = state.dnsRunning ? 'pill pill--emerald' : 'pill pill--muted';
+  }
+  if (badge) badge.style.display = state.dnsRunning ? 'inline' : 'none';
+}
+
+async function initDnsPanel() {
+  try {
+    const r = await api.get('/api/dns/status');
+    if (r.ok && r.data) {
+      state.dnsRunning    = Boolean(r.data.running);
+      state.dnsEvents     = r.data.events || [];
+      state.dnsTopDomains = r.data.top_domains || [];
+      state.dnsCounts     = r.data.counts || state.dnsCounts;
+      state.dnsUnique     = r.data.unique_domains || 0;
+      updateDnsControls();
+      renderDnsTables();
+    }
+  } catch { /* ignore */ }
+
+  if (!state.dnsEvtSource || state.dnsEvtSource.readyState === EventSource.CLOSED) {
+    _setupDnsSSE();
+  }
+}
+
+window.startDnsMonitor = async function() {
+  const promisc = Boolean(document.getElementById('dns-promisc')?.checked);
+  const r = await api.post('/api/dns/start', { promisc });
+  if (r.ok) {
+    state.dnsRunning = true;
+    updateDnsControls();
+    toast('Live DNS query capture started', 'success');
+    if (!state.dnsEvtSource || state.dnsEvtSource.readyState === EventSource.CLOSED) {
+      _setupDnsSSE();
+    }
+  } else {
+    toast(r.error || 'Could not start DNS monitor', 'error', 6000);
+  }
+};
+
+window.stopDnsMonitor = async function() {
+  const r = await api.post('/api/dns/stop');
+  if (r.ok) {
+    state.dnsRunning = false;
+    updateDnsControls();
+    toast('DNS capture stopped', 'info');
+  } else {
+    toast(r.error || 'Failed to stop DNS monitor', 'error');
+  }
+};
+
+window.resetDnsMonitor = async function() {
+  const r = await api.post('/api/dns/reset');
+  if (r.ok) {
+    state.dnsEvents = [];
+    state.dnsTopDomains = [];
+    state.dnsCounts = { total: 0, tracker: 0, suspicious: 0, cloud: 0, normal: 0 };
+    state.dnsUnique = 0;
+    renderDnsTables();
+    toast('DNS query log cleared', 'info');
+  }
+};
+
+window.setDnsFilter = function(cat) {
+  state.dnsFilter = cat;
+  document.querySelectorAll('#dns-cat-seg .topo-seg-btn').forEach(b =>
+    b.classList.toggle('active', b.dataset.cat === cat)
+  );
+  // Sync active stat card highlight
+  const cardMap = {
+    all: 'dns-card-total',
+    tracker: 'dns-card-tracker',
+    suspicious: 'dns-card-suspicious',
+  };
+  document.querySelectorAll('.dns-stat-btn').forEach(c => c.classList.remove('active'));
+  const targetCard = document.getElementById(cardMap[cat]);
+  if (targetCard) targetCard.classList.add('active');
+  renderDnsTables();
+};
+
+window.clickDnsStatCard = function(mode) {
+  const searchEl = document.getElementById('dns-search');
+  if (searchEl) searchEl.value = '';
+
+  if (mode === 'unique') {
+    state.dnsFilter = 'all';
+    document.querySelectorAll('#dns-cat-seg .topo-seg-btn').forEach(b =>
+      b.classList.toggle('active', b.dataset.cat === 'all')
+    );
+    document.querySelectorAll('.dns-stat-btn').forEach(c => c.classList.remove('active'));
+    document.getElementById('dns-card-unique')?.classList.add('active');
+    renderDnsTables();
+    const topCard = document.getElementById('dns-top-tbody')?.closest('.card');
+    if (topCard) {
+      topCard.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      topCard.style.borderColor = 'var(--purple)';
+      setTimeout(() => { topCard.style.borderColor = ''; }, 1000);
+    }
+    return;
+  }
+
+  window.setDnsFilter(mode);
+  const feedCard = document.getElementById('dns-feed-tbody')?.closest('.card');
+  if (feedCard) feedCard.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+};
+
+function _dnsCatPill(cat, reason) {
+  const title = reason ? ` title="${esc(reason)}"` : '';
+  if (cat === 'suspicious') return `<span class="pill pill--red" style="font-size:9.5px"${title}>SUSPICIOUS</span>`;
+  if (cat === 'tracker')    return `<span class="pill pill--yellow" style="font-size:9.5px"${title}>TRACKER</span>`;
+  if (cat === 'cloud')      return `<span class="pill pill--cyan" style="font-size:9.5px"${title}>CLOUD</span>`;
+  return `<span class="pill pill--muted" style="font-size:9.5px">OK</span>`;
+}
+
+window.renderDnsTables = function() {
+  const c = state.dnsCounts || {};
+  const setTxt = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = String(val ?? 0); };
+  setTxt('dns-total-val',   c.total || 0);
+  setTxt('dns-unique-val',  state.dnsUnique || 0);
+  setTxt('dns-tracker-val', c.tracker || 0);
+  setTxt('dns-susp-val',    c.suspicious || 0);
+
+  const q = (document.getElementById('dns-search')?.value || '').trim().toLowerCase();
+  const cat = state.dnsFilter || 'all';
+
+  const feedBody = document.getElementById('dns-feed-tbody');
+  if (feedBody) {
+    let items = state.dnsEvents || [];
+    if (cat !== 'all') items = items.filter(ev => ev.category === cat);
+    if (q) items = items.filter(ev =>
+      `${ev.domain} ${ev.src_ip} ${ev.hostname || ''} ${ev.reason || ''}`.toLowerCase().includes(q)
+    );
+
+    if (!items.length) {
+      feedBody.innerHTML = `<tr><td colspan="5" class="empty-row">${
+        state.dnsRunning
+          ? 'Listening on UDP/TCP port 53… browse or open apps to see live DNS queries.'
+          : 'Click "START DNS CAPTURE" (Administrator / sudo) to inspect live DNS queries.'
+      }</td></tr>`;
+    } else {
+      feedBody.innerHTML = items.slice(0, 120).map(ev => {
+        const tStr = ev.ts ? new Date(ev.ts * 1000).toLocaleTimeString() : '—';
+        const client = ev.hostname
+          ? `<span style="font-weight:500">${esc(ev.hostname)}</span> <span class="mono text-muted" style="font-size:10.5px">${esc(ev.src_ip)}</span>`
+          : `<span class="mono">${esc(ev.src_ip)}</span>`;
+        const reasonLine = (ev.reason && (ev.category === 'tracker' || ev.category === 'suspicious'))
+          ? `<div class="dns-reason">${esc(ev.reason)}</div>`
+          : '';
+        return `<tr>
+          <td class="mono text-muted" style="font-size:11px;white-space:nowrap">${esc(tStr)}</td>
+          <td>${ev.icon || '❓'} ${client}</td>
+          <td><span class="dns-qtype">${esc(ev.qtype || 'A')}</span></td>
+          <td class="dns-domain-cell">${esc(ev.domain)}${reasonLine}</td>
+          <td>${_dnsCatPill(ev.category, ev.reason)}</td>
+        </tr>`;
+      }).join('');
+    }
+  }
+
+  const topBody = document.getElementById('dns-top-tbody');
+  if (topBody) {
+    let tops = state.dnsTopDomains || [];
+    if (cat !== 'all') tops = tops.filter(d => d.category === cat);
+    if (q) tops = tops.filter(d => d.domain.toLowerCase().includes(q));
+
+    if (!tops.length) {
+      topBody.innerHTML = '<tr><td colspan="3" class="empty-row">No matching domains yet.</td></tr>';
+    } else {
+      topBody.innerHTML = tops.map(d => `
+        <tr style="cursor:pointer" onclick="document.getElementById('dns-search').value='${esc(d.domain)}'; renderDnsTables();" title="Click to filter stream by this domain">
+          <td class="dns-domain-cell">${esc(d.domain)}</td>
+          <td class="mono" style="color:var(--cyan);font-weight:600">${d.count}</td>
+          <td>${_dnsCatPill(d.category, d.reason)}</td>
+        </tr>
+      `).join('');
+    }
+  }
+};
+
+window.exportDnsCsv = function() {
+  const rows = state.dnsEvents || [];
+  if (!rows.length) { toast('No DNS queries to export.', 'warn'); return; }
+  const headers = ['ts', 'src_ip', 'hostname', 'qtype', 'domain', 'category', 'reason'];
+  const csvEsc = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const lines = [
+    headers.join(','),
+    ...rows.map(ev => headers.map(h => csvEsc(ev[h])).join(',')),
+  ];
+  const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `specter-dns-${new Date().toISOString().slice(0, 10)}.csv`;
+  a.click();
+  URL.revokeObjectURL(url);
+  toast(`Exported ${rows.length} DNS query event(s) to CSV`, 'success');
+};
+
+// ── Self-Service Router Integration Modal ─────────────────
+function _readRouterForm() {
+  return {
+    enabled:             Boolean(document.getElementById('rt-enabled')?.checked),
+    driver:              (document.getElementById('rt-driver')?.value || 'openwrt').trim(),
+    host:                (document.getElementById('rt-host')?.value || '').trim(),
+    username:            (document.getElementById('rt-user')?.value || '').trim(),
+    password:            document.getElementById('rt-pass')?.value || '',
+    endpoint:            (document.getElementById('rt-endpoint')?.value || '').trim(),
+    verify_ssl:          Boolean(document.getElementById('rt-ssl')?.checked),
+    prefer_router_block: Boolean(document.getElementById('rt-block')?.checked),
+  };
+}
+
+window.onRouterDriverChange = function() {
+  const drv = document.getElementById('rt-driver')?.value || 'openwrt';
+  const epWrap = document.getElementById('rt-endpoint-wrap');
+  if (epWrap) epWrap.style.display = drv === 'generic-json' ? 'block' : 'none';
+  const blkWrap = document.getElementById('rt-block-wrap');
+  if (blkWrap) blkWrap.style.display = drv === 'generic-json' ? 'none' : 'flex';
+};
+
+window.openRouterModal = async function() {
+  let cfg = {
+    enabled: false, driver: 'openwrt', host: '', username: '', has_password: false,
+    endpoint: '/control/dhcp/status', verify_ssl: false, prefer_router_block: false,
+    default_gateway: state.status?.gateway || '',
+    drivers: [
+      { id: 'openwrt',      label: 'OpenWrt (LuCI / ubus)',        supports_block: true },
+      { id: 'mikrotik',     label: 'MikroTik (RouterOS v7 REST)',  supports_block: true },
+      { id: 'unifi',        label: 'Ubiquiti UniFi / UDM',         supports_block: true },
+      { id: 'generic-json', label: 'AdGuard Home / Generic JSON',  supports_block: false },
+    ],
+  };
+  try {
+    const r = await api.get('/api/router/settings');
+    if (r.ok && r.data) cfg = { ...cfg, ...r.data };
+  } catch { /* use defaults */ }
+
+  const hostVal = cfg.host || cfg.default_gateway || '';
+  const opts = (cfg.drivers || []).map(d =>
+    `<option value="${esc(d.id)}" ${cfg.driver === d.id ? 'selected' : ''}>${esc(d.label)}</option>`
+  ).join('');
+
+  openModal(`
+    <div class="modal-title">ROUTER INTEGRATION</div>
+    <div class="modal-sub">Connect Specter to <strong>your own</strong> router using your admin credentials to pull exact DHCP hostnames for phones/tablets and enable native router-level blocking. Credentials stay local in SQLite.</div>
+
+    <div class="form-field" style="margin-top:14px">
+      <label class="field-label">ROUTER FIRMWARE / ADAPTER</label>
+      <select class="field-input" id="rt-driver" onchange="onRouterDriverChange()">${opts}</select>
+    </div>
+
+    <div class="form-field">
+      <label class="field-label">ROUTER IP OR URL</label>
+      <input type="text" class="field-input mono" id="rt-host" value="${esc(hostVal)}" placeholder="e.g. 192.168.1.1 or https://192.168.1.1" />
+    </div>
+
+    <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+      <div class="form-field">
+        <label class="field-label">ADMIN USERNAME</label>
+        <input type="text" class="field-input mono" id="rt-user" value="${esc(cfg.username || '')}" placeholder="root / admin" autocomplete="off" />
+      </div>
+      <div class="form-field">
+        <label class="field-label">ADMIN PASSWORD</label>
+        <input type="password" class="field-input mono" id="rt-pass" value="" placeholder="${cfg.has_password ? '•••••••• (saved)' : 'Enter password'}" autocomplete="new-password" />
+      </div>
+    </div>
+
+    <div class="form-field" id="rt-endpoint-wrap" style="display:${cfg.driver === 'generic-json' ? 'block' : 'none'}">
+      <label class="field-label">JSON DHCP ENDPOINT PATH</label>
+      <input type="text" class="field-input mono" id="rt-endpoint" value="${esc(cfg.endpoint || '/control/dhcp/status')}" placeholder="/control/dhcp/status" />
+    </div>
+
+    <div style="display:flex; flex-direction:column; gap:8px; margin-top:8px;">
+      <label class="tac-switch" style="padding:7px 10px;">
+        <input type="checkbox" id="rt-enabled" ${cfg.enabled ? 'checked' : ''} />
+        <span class="tac-switch-track"><span class="tac-switch-thumb"></span></span>
+        <span class="tac-switch-text"><strong>Enable Router Integration</strong></span>
+      </label>
+      <label class="tac-switch" style="padding:7px 10px;">
+        <input type="checkbox" id="rt-ssl" ${cfg.verify_ssl ? 'checked' : ''} />
+        <span class="tac-switch-track"><span class="tac-switch-thumb"></span></span>
+        <span class="tac-switch-text"><strong>Verify TLS Certificate</strong><small>Leave off for self-signed router HTTPS certs</small></span>
+      </label>
+      <label class="tac-switch" id="rt-block-wrap" style="padding:7px 10px; display:${cfg.driver === 'generic-json' ? 'none' : 'flex'};">
+        <input type="checkbox" id="rt-block" ${cfg.prefer_router_block ? 'checked' : ''} />
+        <span class="tac-switch-track"><span class="tac-switch-thumb"></span></span>
+        <span class="tac-switch-text"><strong>Prefer Router-Level Blocking</strong><small>Enforce indefinite blocks via router firewall/API when supported</small></span>
+      </label>
+    </div>
+
+    <div class="modal-actions" style="margin-top:16px; flex-wrap:wrap;">
+      <button class="btn btn--ghost topbar-btn" onclick="testRouterConnection()">TEST LOGIN</button>
+      <button class="btn btn--ghost topbar-btn" onclick="syncRouterDhcp()">SYNC DHCP NAMES</button>
+      <button class="btn btn--ghost" onclick="closeModal()">Cancel</button>
+      <button class="scan-exec-btn" style="padding:8px 16px;" onclick="saveRouterConfig()">SAVE</button>
+    </div>
+  `);
+};
+
+window.saveRouterConfig = async function() {
+  const payload = _readRouterForm();
+  const r = await api.post('/api/router/settings', payload);
+  if (r.ok) {
+    closeModal();
+    toast('Router settings saved locally', 'success');
+  } else {
+    toast(r.error || 'Failed to save router settings', 'error');
+  }
+};
+
+window.testRouterConnection = async function() {
+  const payload = _readRouterForm();
+  toast('Testing authenticated connection to router…', 'info', 2500);
+  const r = await api.post('/api/router/test', payload);
+  if (r.ok) {
+    toast(`Connected (${r.data.driver}) — ${r.data.leases_found} DHCP lease(s) readable!`, 'success', 5000);
+  } else {
+    toast(r.error || 'Router connection failed', 'error', 6000);
+  }
+};
+
+window.syncRouterDhcp = async function() {
+  const payload = _readRouterForm();
+  await api.post('/api/router/settings', payload);
+  toast('Syncing DHCP hostnames from router…', 'info', 2500);
+  const r = await api.post('/api/router/sync');
+  if (r.ok) {
+    toast(`Synced ${r.data.leases_total} lease(s): ${r.data.updated} updated, ${r.data.added} new`, 'success', 5000);
+    if (state.tab === 'devices') loadDevices();
+    if (state.tab === 'dashboard') loadDashboard();
+  } else {
+    toast(r.error || 'DHCP sync failed', 'error', 6000);
+  }
 };
 
 

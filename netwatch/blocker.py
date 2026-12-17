@@ -23,7 +23,69 @@ def _ensure_state_dir():
 
 
 def _pid_file(mac: str) -> str:
-    return os.path.join(_STATE_DIR, mac.replace(":", "") + ".json")
+    clean = mac.lower().replace(":", "").replace("-", "")
+    return os.path.join(_STATE_DIR, clean + ".json")
+
+
+def _is_pid_running(pid: Optional[int]) -> bool:
+    if not pid or pid <= 0:
+        return False
+    if utils.is_windows():
+        try:
+            import ctypes
+            PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+            STILL_ACTIVE = 259
+            handle = ctypes.windll.kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, int(pid))
+            if not handle:
+                return False
+            try:
+                exit_code = ctypes.c_ulong()
+                if ctypes.windll.kernel32.GetExitCodeProcess(handle, ctypes.byref(exit_code)):
+                    return exit_code.value == STILL_ACTIVE
+                return True
+            finally:
+                ctypes.windll.kernel32.CloseHandle(handle)
+        except Exception:
+            return False
+    else:
+        try:
+            os.kill(int(pid), 0)
+            return True
+        except ProcessLookupError:
+            return False
+        except PermissionError:
+            return True
+        except Exception:
+            return False
+
+
+def _is_entry_active(entry: dict) -> bool:
+    if entry.get("method") == "router":
+        return True
+    dur = entry.get("duration")
+    started = entry.get("started")
+    if dur and started and (time.time() - float(started)) >= float(dur) + 2.0:
+        return False
+    return _is_pid_running(entry.get("pid"))
+
+
+def record_router_block(target_ip: str, target_mac: str) -> None:
+    """Track a router-API-enforced block in the local state directory."""
+    _ensure_state_dir()
+    norm_mac = target_mac.lower().replace("-", ":")
+    with open(_pid_file(norm_mac), "w") as f:
+        json.dump(
+            {
+                "pid": None,
+                "method": "router",
+                "target_ip": target_ip,
+                "target_mac": norm_mac,
+                "gateway_ip": utils.get_default_gateway() or "",
+                "started": time.time(),
+                "duration": None,
+            },
+            f,
+        )
 
 
 def get_mac_for_ip(ip: str, timeout: int = 3) -> Optional[str]:
@@ -39,7 +101,18 @@ def get_mac_for_ip(ip: str, timeout: int = 3) -> Optional[str]:
 
 
 def is_blocked(mac: str) -> bool:
-    return os.path.exists(_pid_file(mac))
+    path = _pid_file(mac)
+    if not os.path.exists(path):
+        return False
+    try:
+        with open(path) as f:
+            entry = json.load(f)
+        if _is_entry_active(entry):
+            return True
+        os.remove(path)
+    except Exception:
+        pass
+    return False
 
 
 def start_block(target_ip: str, target_mac: str, duration: Optional[float] = None,
@@ -122,20 +195,34 @@ def stop_block(mac: str) -> bool:
         state = json.load(f)
 
     pid = state.get("pid")
-    try:
-        if utils.is_windows():
-            subprocess.run(
-                ["taskkill", "/PID", str(pid), "/F"],
-                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-            )
-        else:
-            os.kill(pid, signal.SIGTERM)
-    except ProcessLookupError:
-        pass
-    except Exception:
-        pass
+    if pid:
+        try:
+            if utils.is_windows():
+                # Signal CTRL_BREAK_EVENT first so worker finally-block restores tables
+                sig_break = getattr(signal, "CTRL_BREAK_EVENT", None)
+                if sig_break is not None:
+                    try:
+                        os.kill(int(pid), sig_break)
+                        time.sleep(0.4)
+                    except Exception:
+                        pass
+                if _is_pid_running(pid):
+                    subprocess.run(
+                        ["taskkill", "/PID", str(pid), "/F"],
+                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                    )
+            else:
+                os.kill(int(pid), signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+        except Exception:
+            pass
 
-    os.remove(path)
+    try:
+        if os.path.exists(path):
+            os.remove(path)
+    except OSError:
+        pass
     return True
 
 
@@ -149,9 +236,17 @@ def list_active_blocks():
     for name in entries:
         if not name.endswith(".json"):
             continue
+        full_path = os.path.join(_STATE_DIR, name)
         try:
-            with open(os.path.join(_STATE_DIR, name)) as f:
-                blocks.append(json.load(f))
+            with open(full_path) as f:
+                data = json.load(f)
+            if _is_entry_active(data):
+                blocks.append(data)
+            else:
+                try:
+                    os.remove(full_path)
+                except OSError:
+                    pass
         except Exception:
             continue
     return blocks

@@ -79,8 +79,10 @@ CREATE TABLE IF NOT EXISTS settings (
 
 @contextmanager
 def _connect():
-    conn = sqlite3.connect(DB_PATH)
+    conn = sqlite3.connect(DB_PATH, timeout=10.0)
     try:
+        conn.execute("PRAGMA journal_mode=WAL;")
+        conn.execute("PRAGMA busy_timeout=5000;")
         yield conn
         conn.commit()
     finally:
@@ -125,18 +127,20 @@ def record_action(mac: str, action: str, ip: str = "", note: str = ""):
 def known_devices() -> List[Tuple]:
     """Return (mac, last_ip, hostname, vendor, last_seen, device_type, os_hint)
     for every MAC ever seen, most recently seen first.
-    Prefers custom alias over resolved hostname."""
+    Prefers custom alias over any previously resolved non-empty hostname."""
     init_db()
     with _connect() as conn:
         cur = conn.execute(
             """
             SELECT LOWER(s.mac) as mac,
-                   s.ip,
-                   COALESCE(NULLIF(a.name, ''), NULLIF(s.hostname, ''), ''),
-                   COALESCE(NULLIF(s.vendor, ''), ''),
+                   (SELECT s2.ip FROM sightings s2
+                    WHERE LOWER(s2.mac) = LOWER(s.mac)
+                    ORDER BY s2.id DESC LIMIT 1) as ip,
+                   COALESCE(NULLIF(a.name, ''), MAX(NULLIF(s.hostname, '')), ''),
+                   COALESCE(MAX(NULLIF(s.vendor, '')), ''),
                    MAX(s.ts) as last_seen,
-                   COALESCE(NULLIF(s.device_type, ''), '') as device_type,
-                   COALESCE(NULLIF(s.os_hint, ''), '')    as os_hint
+                   COALESCE(MAX(NULLIF(s.device_type, '')), '') as device_type,
+                   COALESCE(MAX(NULLIF(s.os_hint, '')), '')    as os_hint
             FROM sightings s
             LEFT JOIN aliases a ON LOWER(s.mac) = LOWER(a.mac)
             GROUP BY LOWER(s.mac)
@@ -444,3 +448,66 @@ def save_alert_settings(data: Dict[str, Any]) -> Dict[str, Any]:
     }
     set_setting("alert_settings", json.dumps(updated))
     return updated
+
+
+# ---------------------------------------------------------------------------
+# Authenticated Router Integration Settings
+# ---------------------------------------------------------------------------
+
+_DEFAULT_ROUTER_SETTINGS: Dict[str, Any] = {
+    "enabled": False,
+    "driver": "openwrt",
+    "host": "",
+    "username": "",
+    "password": "",
+    "endpoint": "",
+    "verify_ssl": False,
+    "prefer_router_block": False,
+}
+
+
+def get_router_settings(include_password: bool = False) -> Dict[str, Any]:
+    """Return saved router settings. Masks password by default for API responses."""
+    raw = get_setting("router_settings", "")
+    merged = dict(_DEFAULT_ROUTER_SETTINGS)
+    if raw:
+        try:
+            parsed = json.loads(raw)
+            if isinstance(parsed, dict):
+                merged.update(parsed)
+        except Exception:
+            pass
+    has_pw = bool(merged.get("password"))
+    if not include_password:
+        merged["password"] = ""
+    merged["has_password"] = has_pw
+    return merged
+
+
+def save_router_settings(data: Dict[str, Any]) -> Dict[str, Any]:
+    """Persist router settings; preserves existing password if omitted/blank."""
+    current = get_router_settings(include_password=True)
+    incoming_pw = data.get("password")
+    password = (
+        str(incoming_pw)
+        if incoming_pw not in (None, "")
+        else current.get("password", "")
+    )
+    if data.get("clear_password"):
+        password = ""
+
+    updated = {
+        "enabled":             bool(data.get("enabled", current["enabled"])),
+        "driver":              str(data.get("driver", current["driver"])).strip().lower() or "openwrt",
+        "host":                str(data.get("host", current["host"])).strip(),
+        "username":            str(data.get("username", current["username"])).strip(),
+        "password":            password,
+        "endpoint":            str(data.get("endpoint", current["endpoint"])).strip(),
+        "verify_ssl":          bool(data.get("verify_ssl", current["verify_ssl"])),
+        "prefer_router_block": bool(data.get("prefer_router_block", current["prefer_router_block"])),
+    }
+    set_setting("router_settings", json.dumps(updated))
+    safe = dict(updated)
+    safe["has_password"] = bool(password)
+    safe["password"] = ""
+    return safe

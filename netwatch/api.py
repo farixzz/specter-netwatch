@@ -21,7 +21,7 @@ from typing import List, Optional
 from flask import Flask, Response, jsonify, request, send_from_directory
 from flask_cors import CORS
 
-from . import alerts, audit, bandwidth, blocker, db, fingerprint as fp_mod, portscan, scanner, traceroute, utils
+from . import alerts, audit, bandwidth, blocker, db, dns_monitor, fingerprint as fp_mod, portscan, router_api, scanner, traceroute, utils
 
 # ---------------------------------------------------------------------------
 # App setup & security hardening
@@ -322,28 +322,53 @@ def api_scan():
 # ---------------------------------------------------------------------------
 @app.route("/api/wifi/signal")
 def api_wifi_signal():
-    """Fetch current Wi-Fi signal strength (Windows only for now)."""
-    if not utils.is_windows():
-        return _err("Wi-Fi signal fetching currently only supported on Windows.", 400)
-    
+    """Fetch current Wi-Fi signal strength across Windows, Linux, and macOS."""
     try:
-        out = subprocess.check_output(
-            ["netsh", "wlan", "show", "interfaces"], 
-            text=True, 
-            errors="ignore",
-            creationflags=subprocess.CREATE_NO_WINDOW if hasattr(subprocess, 'CREATE_NO_WINDOW') else 0
-        )
-        
-        ssid = re.search(r"^\s*SSID\s*:\s*(.+)$", out, re.MULTILINE)
-        signal = re.search(r"^\s*Signal\s*:\s*(\d+)%", out, re.MULTILINE)
-        
-        if signal:
-            return _ok({
-                "ssid": ssid.group(1).strip() if ssid else "Unknown",
-                "signal": int(signal.group(1))
-            })
-        else:
+        if utils.is_windows():
+            out = subprocess.check_output(
+                ["netsh", "wlan", "show", "interfaces"],
+                text=True,
+                errors="ignore",
+                creationflags=subprocess.CREATE_NO_WINDOW if hasattr(subprocess, "CREATE_NO_WINDOW") else 0,
+            )
+            ssid = re.search(r"^\s*SSID\s*:\s*(.+)$", out, re.MULTILINE)
+            signal = re.search(r"^\s*Signal\s*:\s*(\d+)%", out, re.MULTILINE)
+            if signal:
+                return _ok({
+                    "ssid": ssid.group(1).strip() if ssid else "Unknown",
+                    "signal": int(signal.group(1)),
+                })
             return _err("No active Wi-Fi connection found.", 404)
+
+        # Linux: try nmcli first, then /proc/net/wireless
+        if os.path.exists("/proc/net/wireless") or os.name == "posix":
+            try:
+                out = subprocess.check_output(
+                    ["nmcli", "-t", "-f", "ACTIVE,SSID,SIGNAL", "dev", "wifi"],
+                    text=True, errors="ignore", stderr=subprocess.DEVNULL,
+                )
+                for line in out.splitlines():
+                    if line.startswith("yes:"):
+                        parts = line.split(":")
+                        if len(parts) >= 3 and parts[-1].isdigit():
+                            return _ok({
+                                "ssid": ":".join(parts[1:-1]) or "Wi-Fi",
+                                "signal": max(0, min(100, int(parts[-1]))),
+                            })
+            except Exception:
+                pass
+
+            if os.path.exists("/proc/net/wireless"):
+                with open("/proc/net/wireless", encoding="utf-8", errors="ignore") as f:
+                    lines = f.readlines()
+                for line in lines[2:]:
+                    cols = line.split()
+                    if len(cols) >= 3:
+                        qual = float(cols[2].rstrip("."))
+                        pct = int(round(min(100.0, max(0.0, (qual / 70.0) * 100.0))))
+                        return _ok({"ssid": cols[0].rstrip(":"), "signal": pct})
+
+        return _err("No active Wi-Fi interface detected on this host.", 404)
     except Exception as exc:
         return _err(f"Failed to check Wi-Fi: {str(exc)}", 500)
 
@@ -557,28 +582,44 @@ def api_traceroute():
 # ---------------------------------------------------------------------------
 @app.route("/api/block", methods=["POST"])
 def api_block():
-    err = _admin_check("block")
-    if err:
-        return err
     body   = request.get_json(silent=True) or {}
     target = body.get("target", "").strip()
     if not target:
         return _err("'target' is required")
+
+    rt_cfg = db.get_router_settings(include_password=True)
+    use_router = bool(rt_cfg.get("enabled") and rt_cfg.get("prefer_router_block"))
+
+    if not use_router:
+        err = _admin_check("block")
+        if err:
+            return err
+
     try:
         ip, mac = _resolve(target)
-        # Guard: never block the gateway — it would have no effect and
-        # would cause the whole network to go down for everyone.
         gateway = utils.get_default_gateway()
         if gateway and ip == gateway:
             return _err(
                 f"Cannot block {ip} — that is your router/gateway. "
                 "Choose a client device instead.", 400
             )
+        if use_router:
+            client = _build_router_from_cfg(rt_cfg)
+            if client.supports_block:
+                client.login()
+                client.block_mac(mac)
+                blocker.record_router_block(ip, mac)
+                db.record_action(mac, "block", ip, note=f"router={client.name} via-web")
+                return _ok({"ip": ip, "mac": mac, "pid": None, "method": "router", "type": "block"})
+
+        err = _admin_check("block")
+        if err:
+            return err
         pid = blocker.start_block(ip, mac, duration=None)
         db.record_action(mac, "block", ip, note=f"pid={pid} via-web")
     except Exception as exc:
         return _err(str(exc))
-    return _ok({"ip": ip, "mac": mac, "pid": pid, "type": "block"})
+    return _ok({"ip": ip, "mac": mac, "pid": pid, "method": "local", "type": "block"})
 
 
 # ---------------------------------------------------------------------------
@@ -627,16 +668,33 @@ def api_rename():
 # ---------------------------------------------------------------------------
 @app.route("/api/unblock", methods=["POST"])
 def api_unblock():
-    err = _admin_check("unblock")
-    if err:
-        return err
     body   = request.get_json(silent=True) or {}
     target = body.get("target", "").strip()
     if not target:
         return _err("'target' is required")
+
+    rt_cfg = db.get_router_settings(include_password=True)
+    use_router = bool(rt_cfg.get("enabled") and rt_cfg.get("prefer_router_block"))
+
+    if not use_router:
+        err = _admin_check("unblock")
+        if err:
+            return err
+
     try:
         ip, mac = _resolve(target)
-        stopped = blocker.stop_block(mac)
+        stopped = False
+        if use_router:
+            try:
+                client = _build_router_from_cfg(rt_cfg)
+                if client.supports_block:
+                    client.login()
+                    client.unblock_mac(mac)
+                    stopped = True
+            except Exception:
+                pass
+        local_stopped = blocker.stop_block(mac)
+        stopped = stopped or local_stopped
         if stopped:
             db.record_action(mac, "unblock", ip, note="via-web")
     except Exception as exc:
@@ -1086,6 +1144,162 @@ def api_alerts_test():
         settings=cfg,
     )
     return _ok(res)
+
+
+# ---------------------------------------------------------------------------
+# Live DNS Query & Connection Monitor — REST + SSE
+# ---------------------------------------------------------------------------
+@app.route("/api/dns/status")
+def api_dns_status():
+    return _ok(dns_monitor.monitor.status())
+
+
+@app.route("/api/dns/start", methods=["POST"])
+def api_dns_start():
+    err = _admin_check("dns_monitor")
+    if err:
+        return err
+    body = request.get_json(silent=True) or {}
+    promisc = bool(body.get("promisc", True))
+    iface = body.get("iface") or None
+    try:
+        res = dns_monitor.monitor.start(promisc=promisc, iface=iface)
+        if res.get("already_running"):
+            return _err("DNS monitor is already running", 409)
+        return _ok(res)
+    except Exception as exc:
+        return _err(f"Failed to start DNS monitor: {exc}", 500)
+
+
+@app.route("/api/dns/stop", methods=["POST"])
+def api_dns_stop():
+    return _ok(dns_monitor.monitor.stop())
+
+
+@app.route("/api/dns/reset", methods=["POST"])
+def api_dns_reset():
+    dns_monitor.monitor.reset()
+    return _ok({"reset": True})
+
+
+@app.route("/api/dns/stream")
+def api_dns_stream():
+    q = dns_monitor.monitor.subscribe()
+
+    def generate():
+        yield f"event: dns_snapshot\ndata: {json.dumps(dns_monitor.monitor.status())}\n\n"
+        try:
+            while True:
+                try:
+                    msg = q.get(timeout=20)
+                    yield msg
+                except queue.Empty:
+                    yield ": ping\n\n"
+        except GeneratorExit:
+            pass
+        finally:
+            dns_monitor.monitor.unsubscribe(q)
+
+    return Response(
+        generate(),
+        mimetype="text/event-stream",
+        headers={
+            "Cache-Control":     "no-cache",
+            "X-Accel-Buffering": "no",
+            "Connection":        "keep-alive",
+        },
+    )
+
+
+# ---------------------------------------------------------------------------
+# Authenticated Router Plugin — Settings, Test & DHCP Lease Sync
+# ---------------------------------------------------------------------------
+def _build_router_from_cfg(cfg: dict) -> router_api.RouterClient:
+    host = (cfg.get("host") or utils.get_default_gateway() or "").strip()
+    if not host:
+        raise ValueError("Router host/IP is required")
+    return router_api.get_router(
+        cfg.get("driver", "openwrt"),
+        host=host,
+        username=cfg.get("username", ""),
+        password=cfg.get("password", ""),
+        verify_ssl=bool(cfg.get("verify_ssl", False)),
+        endpoint=cfg.get("endpoint", ""),
+    )
+
+
+@app.route("/api/router/settings", methods=["GET", "POST"])
+def api_router_settings():
+    if request.method == "POST":
+        body = request.get_json(silent=True) or {}
+        saved = db.save_router_settings(body)
+        return _ok({
+            **saved,
+            "drivers": router_api.list_drivers(),
+            "default_gateway": utils.get_default_gateway() or "",
+        })
+    cfg = db.get_router_settings(include_password=False)
+    return _ok({
+        **cfg,
+        "drivers": router_api.list_drivers(),
+        "default_gateway": utils.get_default_gateway() or "",
+    })
+
+
+@app.route("/api/router/test", methods=["POST"])
+def api_router_test():
+    body = request.get_json(silent=True) or None
+    if body:
+        db.save_router_settings(body)
+    cfg = db.get_router_settings(include_password=True)
+    try:
+        client = _build_router_from_cfg(cfg)
+        client.login()
+        leases = client.get_dhcp_leases()
+        return _ok({
+            "connected": True,
+            "driver": client.name,
+            "leases_found": len(leases),
+            "sample": leases[:5],
+        })
+    except Exception as exc:
+        return _err(f"Router connection failed: {exc}", 400)
+
+
+@app.route("/api/router/sync", methods=["POST"])
+def api_router_sync():
+    cfg = db.get_router_settings(include_password=True)
+    if not cfg.get("host") and not utils.get_default_gateway():
+        return _err("Configure your router host/IP in Router Settings first.", 400)
+    try:
+        client = _build_router_from_cfg(cfg)
+        client.login()
+        leases = client.get_dhcp_leases()
+    except Exception as exc:
+        return _err(f"Router DHCP sync failed: {exc}", 400)
+
+    known = {row[0].lower() for row in db.known_devices()}
+    updated = 0
+    added = 0
+    for item in leases:
+        mac  = item.get("mac", "").lower()
+        ip   = item.get("ip", "")
+        host = item.get("hostname", "")
+        if not mac or not host:
+            continue
+        if mac in known:
+            db.update_hostname(mac, host)
+            updated += 1
+        elif ip:
+            db.record_sighting(ip, mac, host, "")
+            known.add(mac)
+            added += 1
+
+    return _ok({
+        "leases_total": len(leases),
+        "updated": updated,
+        "added": added,
+    })
 
 
 # ---------------------------------------------------------------------------

@@ -101,6 +101,21 @@ class TestDB(unittest.TestCase):
         self.assertEqual(history[0]["score"], 95)
         self.assertEqual(history[1]["score"], 75)
 
+    def test_preserves_non_empty_hostname_and_fingerprint(self):
+        db.record_sighting("192.168.1.33", "aa:bb:cc:11:22:33", "pixel-8-pro", "Google", "phone", "Android")
+        # Subsequent quick sweep with empty hostname/type should NOT wipe resolved metadata
+        db.record_sighting("192.168.1.34", "aa:bb:cc:11:22:33", "", "", "", "")
+
+        rows = db.known_devices()
+        self.assertEqual(len(rows), 1)
+        mac, ip, host, vendor, _last_seen, dtype, os_hint = rows[0]
+        self.assertEqual(mac, "aa:bb:cc:11:22:33")
+        self.assertEqual(ip, "192.168.1.34")
+        self.assertEqual(host, "pixel-8-pro")
+        self.assertEqual(vendor, "Google")
+        self.assertEqual(dtype, "phone")
+        self.assertEqual(os_hint, "Android")
+
 
 if __name__ == "__main__":
     unittest.main()

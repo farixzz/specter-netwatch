@@ -12,7 +12,9 @@ Both directions are poisoned:
   gateway → told target  MAC is OUR MAC  (gateway sends traffic to us, we drop it)
 """
 import argparse
+import json
 import os
+import signal
 import sys
 import time
 import traceback
@@ -118,8 +120,22 @@ def run(target_ip, target_mac, gateway_ip, gateway_mac,
 
     start = time.time()
     cycle = 0
+    _stop = False
+
+    def _handle_stop(_signum, _frame):
+        nonlocal _stop
+        _stop = True
+
+    for sig_name in ("SIGTERM", "SIGINT", "SIGBREAK"):
+        sig = getattr(signal, sig_name, None)
+        if sig is not None:
+            try:
+                signal.signal(sig, _handle_stop)
+            except Exception:
+                pass
+
     try:
-        while True:
+        while not _stop:
             # ── IPv4 ──
             _arp_spoof(ARP, Ether, sendp, target_ip,  target_mac,  gateway_ip, our_mac, active_iface)
             _arp_spoof(ARP, Ether, sendp, gateway_ip, gateway_mac, target_ip,  our_mac, active_iface)
@@ -154,6 +170,19 @@ def run(target_ip, target_mac, gateway_ip, gateway_mac,
                          gateway_ipv6, gateway_mac, target_ipv6, target_mac, our_mac, active_iface)
         with open(log_file, "a") as f:
             f.write(f"[{time.time():.1f}] Tables restored.\n")
+        # Clean up our state JSON if it still belongs to this worker PID
+        try:
+            pid_path = os.path.join(
+                os.path.expanduser("~/.netwatch_blocks"),
+                target_mac.lower().replace(":", "").replace("-", "") + ".json",
+            )
+            if os.path.exists(pid_path):
+                with open(pid_path) as pf:
+                    st = json.load(pf)
+                if st.get("pid") == os.getpid():
+                    os.remove(pid_path)
+        except Exception:
+            pass
 
 
 # ── Entry point ───────────────────────────────────────────────────────────────
